@@ -3,6 +3,8 @@
 - 分支：`feat/power-sword-facing-look`
 - PR：#7 https://github.com/PYmili/real-power/pull/7
 - 基线：`main @ a775def`
+- 提交：`d6425c9`（实现）、`6b3f04b`（文档）
+- 合并提交：`7fb75ac`（PR #7，2026-12-15）
 - 计划：`docs/plans/power-sword-facing-circle.md`
 
 ## 1. 问题与修改
@@ -38,7 +40,7 @@
 - [x] 保留原有 scale/颜色/样式/发包/地面法阵/风场边界逻辑
 - [x] `./gradlew build` 通过
 - [x] 客户端冒烟通过；独立审查无剩余 blocker/major
-- [ ] CI 通过并合并（进行中）
+- [x] CI 通过并合并（`6b3f04b` push/pull_request 两条 build 均为 `success`；合并提交 `7fb75ac`）
 
 ## 5. 已知限制
 
