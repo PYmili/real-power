@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": "minecraft:netherite_ingot",
+    "B": "minecraft:blaze_rod",
+    "C": "minecraft:netherite_sword",
+    "D": "minecraft:nether_star"
+  },
+  "pattern": [
+    "A A",
+    "BCB",
+    " D "
+  ],
+  "result": {
+    "count": 1,
+    "id": "real-power:power_sword"
+  }
+}

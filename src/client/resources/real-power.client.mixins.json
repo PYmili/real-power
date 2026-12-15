@@ -3,6 +3,7 @@
 	"package": "io.github.pymili.realpower.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"CameraShakeMixin",
 		"ExampleClientMixin"
 	],
 	"injectors": {
