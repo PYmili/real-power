@@ -12,8 +12,10 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -87,6 +89,8 @@ public class PowerSwordItem extends SwordItem {
 	private static final int MAX_LIGHTNING_BOLTS = 8;
 	private static final int MAX_WIND_TARGETS = 128;
 	private static final int BLOCKS_PER_TICK = 400;
+	// 释放粒子可延伸到 48 格，超过原版 sendParticles 默认 32 格广播半径，需要按通道范围筛选观察者
+	private static final double RELEASE_PARTICLE_VIEW_RADIUS = 48.0;
 
 	private static final ResourceLocation CHARGE_SLOW_ID = RealPower.id("power_sword_charge_slow");
 
@@ -870,9 +874,41 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
+	private static List<ServerPlayer> collectReleaseViewers(ServerLevel level, Vec3 origin, Vec3 end) {
+		List<ServerPlayer> viewers = new ArrayList<>();
+		Vec3 segment = end.subtract(origin);
+		double lengthSq = segment.lengthSqr();
+		double radiusSq = RELEASE_PARTICLE_VIEW_RADIUS * RELEASE_PARTICLE_VIEW_RADIUS;
+		for (ServerPlayer viewer : level.players()) {
+			Vec3 pos = viewer.position();
+			double t = lengthSq < 1.0E-6
+					? 0.0
+					: Mth.clamp(pos.subtract(origin).dot(segment) / lengthSq, 0.0, 1.0);
+			Vec3 closest = origin.add(segment.scale(t));
+			if (pos.distanceToSqr(closest) <= radiusSq) {
+				viewers.add(viewer);
+			}
+		}
+		return viewers;
+	}
+
+	// 用 overrideLimiter 发送释放粒子，使 32 格以外的通道远段对施放者与附近旁观者同样可见
+	private static void sendReleaseParticle(List<ServerPlayer> viewers, ParticleOptions options,
+			double x, double y, double z, int count, double dx, double dy, double dz, double speed) {
+		if (viewers.isEmpty()) {
+			return;
+		}
+		ClientboundLevelParticlesPacket packet = new ClientboundLevelParticlesPacket(
+				options, true, false, x, y, z, (float) dx, (float) dy, (float) dz, (float) speed, count);
+		for (ServerPlayer viewer : viewers) {
+			viewer.connection.send(packet);
+		}
+	}
+
 	private static void spawnReleaseParticles(ServerLevel level, int tier,
 			Vec3 origin, Vec3 direction, double length, double width) {
 		Vec3 end = origin.add(direction.scale(length));
+		List<ServerPlayer> viewers = collectReleaseViewers(level, origin, end);
 		int color = STAGE_COLORS[tier];
 		float dustScale = (float) Math.min(4.0, 1.2 + tier * 0.35 + width * 0.08);
 		DustParticleOptions dust = new DustParticleOptions(color, dustScale);
@@ -884,10 +920,10 @@ public class PowerSwordItem extends SwordItem {
 		Vec3 side = direction.cross(reference).normalize();
 		Vec3 up = side.cross(direction).normalize();
 
-		level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, origin.x, origin.y + 0.5, origin.z,
+		sendReleaseParticle(viewers, ParticleTypes.EXPLOSION_EMITTER, origin.x, origin.y + 0.5, origin.z,
 				1, 0.0, 0.0, 0.0, 0.0);
 		if (tier >= 3) {
-			level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, end.x, end.y + 0.5, end.z,
+			sendReleaseParticle(viewers, ParticleTypes.EXPLOSION_EMITTER, end.x, end.y + 0.5, end.z,
 					1, 0.0, 0.0, 0.0, 0.0);
 		}
 
@@ -898,7 +934,7 @@ public class PowerSwordItem extends SwordItem {
 		for (int i = 0; i <= segments; i++) {
 			double t = length * i / segments;
 			Vec3 p = origin.add(direction.scale(t));
-			level.sendParticles(
+			sendReleaseParticle(viewers,
 					new PowerCircleParticleOptions(color, (float) width,
 							(float) -direction.x, (float) -direction.y, (float) -direction.z,
 							PowerCircleParticleOptions.STYLE_SIGIL),
@@ -911,39 +947,39 @@ public class PowerSwordItem extends SwordItem {
 				double x = p.x + (side.x * cos + up.x * sin) * ringRadius;
 				double y = p.y + (side.y * cos + up.y * sin) * ringRadius;
 				double z = p.z + (side.z * cos + up.z * sin) * ringRadius;
-				level.sendParticles(dust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
+				sendReleaseParticle(viewers, dust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 			}
 
-			level.sendParticles(ParticleTypes.EXPLOSION, p.x, p.y + 0.5, p.z,
+			sendReleaseParticle(viewers, ParticleTypes.EXPLOSION, p.x, p.y + 0.5, p.z,
 					1 + tier / 2, width * 0.4, width * 0.35, width * 0.4, 0.0);
-			level.sendParticles(dust, p.x, p.y + 0.5, p.z,
+			sendReleaseParticle(viewers, dust, p.x, p.y + 0.5, p.z,
 					4 + tier * 2, width * 0.45, width * 0.4, width * 0.45, 0.04);
-			level.sendParticles(ParticleTypes.END_ROD, p.x, p.y + 0.5, p.z,
+			sendReleaseParticle(viewers, ParticleTypes.END_ROD, p.x, p.y + 0.5, p.z,
 					2 + tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.06);
-			level.sendParticles(ParticleTypes.FLAME, p.x, p.y + 0.5, p.z,
+			sendReleaseParticle(viewers, ParticleTypes.FLAME, p.x, p.y + 0.5, p.z,
 					2 + tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
 
 			if (tier >= 2) {
-				level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.x, p.y + 0.5, p.z,
+				sendReleaseParticle(viewers, ParticleTypes.SOUL_FIRE_FLAME, p.x, p.y + 0.5, p.z,
 						tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
-				level.sendParticles(ParticleTypes.CRIT, p.x, p.y + 0.5, p.z,
+				sendReleaseParticle(viewers, ParticleTypes.CRIT, p.x, p.y + 0.5, p.z,
 						tier * 3, width * 0.4, width * 0.35, width * 0.4, 0.08);
 			}
 			if (tier >= 3) {
-				level.sendParticles(ParticleTypes.ELECTRIC_SPARK, p.x, p.y + 0.5, p.z,
+				sendReleaseParticle(viewers, ParticleTypes.ELECTRIC_SPARK, p.x, p.y + 0.5, p.z,
 						tier * 2, width * 0.4, width * 0.35, width * 0.4, 0.08);
-				level.sendParticles(ParticleTypes.SWEEP_ATTACK, p.x, p.y + 0.8, p.z,
+				sendReleaseParticle(viewers, ParticleTypes.SWEEP_ATTACK, p.x, p.y + 0.8, p.z,
 						2 + tier / 2, width * 0.35, 0.2, width * 0.35, 0.0);
 			}
 			if (tier >= 4) {
-				level.sendParticles(ParticleTypes.GUST, p.x, p.y + 0.5, p.z,
+				sendReleaseParticle(viewers, ParticleTypes.GUST, p.x, p.y + 0.5, p.z,
 						1 + tier / 2, width * 0.3, 0.3, width * 0.3, 0.0);
-				level.sendParticles(whiteDust, p.x, p.y + 0.5, p.z,
+				sendReleaseParticle(viewers, whiteDust, p.x, p.y + 0.5, p.z,
 						6 + tier * 2, width * 0.38, width * 0.32, width * 0.38, 0.05);
 			}
 		}
 		if (tier >= 4) {
-			level.sendParticles(ParticleTypes.SONIC_BOOM, end.x, end.y + 0.5, end.z,
+			sendReleaseParticle(viewers, ParticleTypes.SONIC_BOOM, end.x, end.y + 0.5, end.z,
 					1, 0.0, 0.0, 0.0, 0.0);
 		}
 	}

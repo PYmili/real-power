@@ -20,7 +20,7 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float EPSILON_SQ = 1.0e-8f;
 	private static final float BASE_GLOW_HALF_SIZE = 1.02f;
 	private static final float BASE_GLOW_ALPHA_SIGIL = 0.22f;
-	private static final float BASE_GLOW_ALPHA_RING = 0.10f;
+	private static final float BASE_GLOW_ALPHA_RING = 0.18f;
 	private static final float ACCENT_WHITE_MIX = 0.72f;
 	private static final float LAYER_NORMAL_STEP = 0.003f;
 	private static final float LAYER_NORMAL_RADIUS_FACTOR = 0.12f;
