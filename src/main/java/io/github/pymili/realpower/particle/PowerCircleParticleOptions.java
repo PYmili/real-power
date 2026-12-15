@@ -12,13 +12,14 @@ import net.minecraft.network.codec.StreamCodec;
 public record PowerCircleParticleOptions(int color, float scale, float normalX, float normalY, float normalZ, int style) implements ParticleOptions {
 	public static final int STYLE_SIGIL = 0;
 	public static final int STYLE_RING = 1;
+	public static final int STYLE_SHOCKWAVE = 2;
 
 	public PowerCircleParticleOptions {
 		color &= 0xFFFFFF;
 		if (!Float.isFinite(scale)) {
 			scale = 1.0f;
 		}
-		scale = Math.max(0.05f, Math.min(40.0f, scale));
+		scale = Math.max(0.05f, Math.min(64.0f, scale));
 		if (!Float.isFinite(normalX) || !Float.isFinite(normalY) || !Float.isFinite(normalZ)) {
 			normalX = 0.0f;
 			normalY = 1.0f;
@@ -35,7 +36,7 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 				normalZ = (float) (normalZ / length);
 			}
 		}
-		if (style != STYLE_SIGIL && style != STYLE_RING) {
+		if (style != STYLE_SIGIL && style != STYLE_RING && style != STYLE_SHOCKWAVE) {
 			style = STYLE_SIGIL;
 		}
 	}
