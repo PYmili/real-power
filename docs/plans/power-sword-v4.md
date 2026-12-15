@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-v4`
 > 基线：`main @ ef28869`
-> 状态：开发中
+> 状态：验收通过（待合并）
 > 结果：`docs/reports/power-sword-v4-acceptance.md`
 
 ## 1. 目标
@@ -147,15 +147,15 @@ public record PowerCircleParticleOptions(
 
 ## 6. 验收标准
 
-- [ ] 法阵粒子为程序化多层设计（非单纯贴图圆环），水平/竖直/释放/风场边界均使用新视觉
-- [ ] 粒子 Options Codec/StreamCodec 6 字段一致且非法输入安全，scale 上限 40
-- [ ] 蓄力等级 1..400（较 v3 粒度 ×10），tier 1..4 映射
-- [ ] 长度/宽度按蓄力等级指数增长且端点 10→48 / 1.5→12，伤害保持 20→100
-- [ ] 竖直法阵半径 = 宽度；风场边界环 scale = 风场半径
-- [ ] 破坏队列、安全区、容器清空、落雷/伤害/冻结等 v3 行为不回归
-- [ ] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过
-- [ ] 3 位独立审查无剩余 blocker/major
-- [ ] 验收报告写入 `docs/reports/power-sword-v4-acceptance.md`，文档同步
+- [x] 法阵粒子为程序化多层设计（非单纯贴图圆环），水平/竖直/释放/风场边界均使用新视觉
+- [x] 粒子 Options Codec/StreamCodec 6 字段一致且非法输入安全，scale 上限 40
+- [x] 蓄力等级 1..400（较 v3 粒度 ×10），tier 1..4 映射
+- [x] 长度/宽度按蓄力等级指数增长且端点 10→48 / 1.5→12，伤害保持 20→100
+- [x] 竖直法阵半径 = 宽度；风场边界环 scale = 风场半径
+- [x] 破坏队列、安全区、容器清空、落雷/伤害/冻结等 v3 行为不回归
+- [x] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过
+- [x] 3 位独立审查无剩余 blocker/major
+- [x] 验收报告写入 `docs/reports/power-sword-v4-acceptance.md`，文档同步
 
 ## 7. 风险与处理
 
@@ -170,6 +170,6 @@ public record PowerCircleParticleOptions(
 
 ## 8. 跟踪链接
 
-- PR：见合并后更新
+- PR：#4 https://github.com/PYmili/real-power/pull/4
 - Issue：无
 - 平台门禁：GitHub Actions `build`（push + pull_request）
