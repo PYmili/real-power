@@ -4,7 +4,7 @@
 - PR：#8 https://github.com/PYmili/real-power/pull/8
 - 基线：`main @ 96d3c1b`
 - 提交：`53f2205`（计划）、`4c3aec3`（初版模型/贴图）、`7163160`（枢轴修正 + 美术重做）、`4034b61`（剑尖背面 UV）、`abeb62b`（握柄/剑首缝隙与核心共面修正）、文档提交
-- 合并提交：待合并
+- 合并提交：`0f0c7f0`（PR #8，2026-12-15）
 - 计划：`docs/plans/power-sword-model.md`
 - 预览：`docs/reports/images/power-sword-model-preview.png`
 
@@ -77,7 +77,7 @@
 
 ### 3.6 CI
 
-- `4c3aec3`、`7163160` 的两条 GitHub Actions build 均为 `success`；最终提交 `abeb62b` 的 CI 结果在合并前复核（见下）。
+- `4c3aec3`、`7163160` 的两条 GitHub Actions build 均为 `success`；最终提交 `31f462c` 的 push/pull_request 两条 build 均为 `success`（2026-12-15 合并前复核）。
 
 ## 4. 验收结果
 
@@ -89,7 +89,7 @@
 - [x] 独立粒子贴图；预览工具与生成脚本可复现
 - [x] `./gradlew build` 通过；客户端冒烟进入世界无模型错误
 - [x] 独立复核无剩余 blocker/major
-- [ ] CI 通过并合并到 `main`，文档状态更新
+- [x] CI 通过并合并到 `main`（`31f462c` 两条 build 均为 `success`；合并提交 `0f0c7f0`），文档状态更新
 
 ## 5. 已知限制
 

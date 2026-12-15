@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-model`
 > 基线：`main @ 96d3c1b`
-> 状态：验收通过，待 CI 最终提交后合并
+> 状态：已合并（merge commit `0f0c7f0`，PR #8）
 > 结果：`docs/reports/power-sword-model.md`
 
 ## 1. 目标
@@ -91,7 +91,7 @@
 - [x] display 变换符合 1.21.4 真实枢轴与左右手语义，ground/fixed/head 居中和高度正确
 - [x] 精灵图显示正确、无 UV 越界/贴图缺失/透明采样/模型 JSON 报错
 - [x] 构建通过；客户端冒烟无模型错误；独立审查复核无剩余 blocker/major
-- [ ] CI 通过并合并到 `main`，文档与 README 同步
+- [x] CI 通过并合并到 `main`（`31f462c` push/pull_request 两条 build 均为 `success`；合并提交 `0f0c7f0`），文档与 README 同步
 
 ## 7. 风险与回滚
 
