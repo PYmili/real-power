@@ -29,6 +29,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
@@ -46,14 +48,17 @@ import java.util.UUID;
  */
 public final class ShockwaveManager {
 	private static final int MAX_LIGHTNING_STRIKES = 8;
-	private static final int BLOCKS_PER_TICK = 400;
-	private static final int CHECKS_PER_TICK = 4000;
+	// 自适应破坏预算：单 tick 上限 + 墙钟时间片（3ms），范围越大吞吐越高且不卡服
+	private static final int BLOCKS_PER_TICK = 3000;
+	private static final int CHECKS_PER_TICK = 30000;
+	private static final long CARVE_TIME_BUDGET_NANOS = 3_000_000L;
 	private static final int MAX_CARVERS = 8;
 	private static final double PARTICLE_VIEW_RADIUS = 64.0;
 	private static final double MAX_VISUAL_SCALE = PowerSwordItem.MAX_VISUAL_SCALE;
 
 	private static final List<Shockwave> WAVES = new ArrayList<>();
 	private static final List<CarverJob> CARVERS = new ArrayList<>();
+	private static long TICK_EPOCH;
 
 	private ShockwaveManager() {
 	}
@@ -108,10 +113,12 @@ public final class ShockwaveManager {
 	}
 
 	public static void tick(MinecraftServer server) {
+		TICK_EPOCH++;
 		if (WAVES.isEmpty() && CARVERS.isEmpty()) {
 			return;
 		}
-		TickBudget budget = new TickBudget(BLOCKS_PER_TICK, CHECKS_PER_TICK);
+		TickBudget budget = new TickBudget(BLOCKS_PER_TICK, CHECKS_PER_TICK,
+				System.nanoTime() + CARVE_TIME_BUDGET_NANOS);
 		Iterator<Shockwave> waveIterator = WAVES.iterator();
 		while (waveIterator.hasNext()) {
 			Shockwave wave = waveIterator.next();
@@ -130,11 +137,16 @@ public final class ShockwaveManager {
 	}
 
 	private static void tickCarvers(TickBudget budget) {
-		while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !CARVERS.isEmpty()) {
+		while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !budget.timeExpired && !CARVERS.isEmpty()) {
+			if (System.nanoTime() >= budget.deadlineNanos) {
+				budget.timeExpired = true;
+				break;
+			}
 			boolean progressed = false;
 			int remainingJobs = CARVERS.size();
 			Iterator<CarverJob> iterator = CARVERS.iterator();
-			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0 && remainingJobs > 0) {
+			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0
+					&& !budget.timeExpired && remainingJobs > 0) {
 				CarverJob job = iterator.next();
 				remainingJobs--;
 				if (job.isDone()) {
@@ -145,12 +157,15 @@ public final class ShockwaveManager {
 				int slicesLeft = remainingJobs + 1;
 				int sliceChecks = Math.max(1, Math.min(budget.checksLeft, budget.checksLeft / slicesLeft));
 				int sliceBlocks = Math.max(1, Math.min(budget.blocksLeft, budget.blocksLeft / slicesLeft));
-				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks);
+				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks, budget.deadlineNanos);
 				job.update(slice);
 				int checksUsed = sliceChecks - slice.checksLeft;
 				int blocksUsed = sliceBlocks - slice.blocksLeft;
 				budget.checksLeft -= checksUsed;
 				budget.blocksLeft -= blocksUsed;
+				if (slice.timeExpired) {
+					budget.timeExpired = true;
+				}
 				if (checksUsed > 0 || blocksUsed > 0) {
 					progressed = true;
 				}
@@ -520,90 +535,32 @@ public final class ShockwaveManager {
 	private static final class TickBudget {
 		private int blocksLeft;
 		private int checksLeft;
+		private final long deadlineNanos;
+		private int timeCounter;
+		private boolean timeExpired;
 
-		private TickBudget(int blocksLeft, int checksLeft) {
+		private TickBudget(int blocksLeft, int checksLeft, long deadlineNanos) {
 			this.blocksLeft = blocksLeft;
 			this.checksLeft = checksLeft;
+			this.deadlineNanos = deadlineNanos;
+		}
+
+		private boolean outOfTime() {
+			if (timeExpired) {
+				return true;
+			}
+			if ((++timeCounter & 63) == 0 && System.nanoTime() >= deadlineNanos) {
+				timeExpired = true;
+				return true;
+			}
+			return false;
 		}
 	}
 
 	private record PendingHit(LivingEntity target, double t) {
 	}
 
-	private record ChunkCandidate(int cx, int cz, double entryT, int minY, int maxY, double axisDistanceSq) {
-	}
-
-	private static final class ChunkCursor {
-		private final int cx;
-		private final int cz;
-		private final int baseX;
-		private final int baseZ;
-		private final int minY;
-		private final int maxY;
-		private final int startY;
-		private final int primaryStep;
-		private int x;
-		private int y;
-		private int z;
-		private long loadedEpoch = Long.MIN_VALUE;
-		private boolean secondPhase;
-		private boolean finished;
-
-		private ChunkCursor(int cx, int cz, int minY, int maxY, int startY, int primaryStep) {
-			this.cx = cx;
-			this.cz = cz;
-			this.baseX = cx << 4;
-			this.baseZ = cz << 4;
-			this.minY = minY;
-			this.maxY = maxY;
-			this.startY = startY;
-			this.primaryStep = primaryStep;
-			this.x = baseX;
-			this.y = startY;
-			this.z = baseZ;
-		}
-
-		private void advance() {
-			z++;
-			if (z > baseZ + 15) {
-				z = baseZ;
-				x++;
-				if (x > baseX + 15) {
-					x = baseX;
-					advanceY();
-				}
-			}
-		}
-
-		private void advanceY() {
-			if (!secondPhase) {
-				y += primaryStep;
-				if (y < minY || y > maxY) {
-					if (primaryStep > 0) {
-						if (startY - 1 >= minY) {
-							secondPhase = true;
-							y = startY - 1;
-						} else {
-							finished = true;
-						}
-					} else if (startY + 1 <= maxY) {
-						secondPhase = true;
-						y = maxY;
-					} else {
-						finished = true;
-					}
-				}
-			} else {
-				y--;
-				if (primaryStep > 0) {
-					if (y < minY) {
-						finished = true;
-					}
-				} else if (y <= startY) {
-					finished = true;
-				}
-			}
-		}
+	private record ChunkCandidate(int cx, int cz, double entryT, int minY, int maxY, double prioritySq) {
 	}
 
 	private static final class CarverJob {
@@ -619,8 +576,9 @@ public final class ShockwaveManager {
 		private final int maxY;
 		private final List<ChunkCandidate> candidates;
 		private final Deque<ChunkCursor> activeChunks = new ArrayDeque<>();
+		private final Deque<ChunkCursor> waitingChunks = new ArrayDeque<>();
 		private int nextCandidate;
-		private long updateEpoch;
+		private long lastTickEpoch = Long.MIN_VALUE;
 		private int brokenCount;
 		private double frontDistance;
 
@@ -639,9 +597,232 @@ public final class ShockwaveManager {
 			this.candidates = candidates;
 		}
 
+		/**
+		 * 区块游标：按“竖向柱”解析求有效 Y 区间，并把暂时超前波前的柱延迟到后续 tick，
+		 * 避免单个超前柱阻塞整个任务；列方向按视角朝向优先推进前方一侧。
+		 */
+		private final class ChunkCursor {
+			private final int cx;
+			private final int cz;
+			private final int baseX;
+			private final int baseZ;
+			private final int chunkMinYBound;
+			private final int chunkMaxYBound;
+			private final boolean upwardFirst;
+			private final Deque<ColumnState> deferred = new ArrayDeque<>();
+			private int nextColumnIndex;
+			private ColumnState current;
+			private long loadedEpoch = Long.MIN_VALUE;
+			private LevelChunk chunk;
+			private LevelChunkSection[] sections;
+			private int chunkMinY;
+			private boolean finished;
+
+			private ChunkCursor(ChunkCandidate candidate) {
+				this.cx = candidate.cx();
+				this.cz = candidate.cz();
+				this.baseX = cx << 4;
+				this.baseZ = cz << 4;
+				this.chunkMinYBound = candidate.minY();
+				this.chunkMaxYBound = candidate.maxY();
+				this.upwardFirst = direction.y > 0.99;
+			}
+
+			private boolean bindChunk(long epoch) {
+				if (loadedEpoch == epoch && chunk != null) {
+					return true;
+				}
+				LevelChunk loaded = level.getChunkSource().getChunkNow(cx, cz);
+				if (loaded == null) {
+					return false;
+				}
+				this.chunk = loaded;
+				this.sections = loaded.getSections();
+				this.chunkMinY = loaded.getMinY();
+				this.loadedEpoch = epoch;
+				return true;
+			}
+
+			private boolean ensureColumn(long tickEpoch) {
+				if (current != null && !current.finished) {
+					return true;
+				}
+				current = null;
+				while (nextColumnIndex < 256) {
+					int index = nextColumnIndex++;
+					int lx = index & 15;
+					int lz = index >> 4;
+					// 优先扫描视角前方一侧的列，使波前推进方向先被挖出
+					if (direction.x >= 0.0) {
+						lx = 15 - lx;
+					}
+					if (direction.z >= 0.0) {
+						lz = 15 - lz;
+					}
+					ColumnState state = createColumn(baseX + lx, baseZ + lz);
+					if (state != null) {
+						current = state;
+						return true;
+					}
+				}
+				if (!deferred.isEmpty()) {
+					int size = deferred.size();
+					for (int i = 0; i < size; i++) {
+						ColumnState state = deferred.pollFirst();
+						if (state.deferredEpoch != tickEpoch) {
+							current = state;
+							return true;
+						}
+						deferred.addLast(state);
+					}
+				}
+				finished = deferred.isEmpty();
+				return false;
+			}
+
+			private void deferCurrent(long tickEpoch) {
+				if (current == null) {
+					return;
+				}
+				current.deferredEpoch = tickEpoch;
+				deferred.addLast(current);
+				current = null;
+			}
+
+			private ColumnState createColumn(int x, int z) {
+				if (!level.getWorldBorder().isWithinBounds(x + 0.5, z + 0.5)) {
+					return null;
+				}
+				double hx = x + 0.5 - origin.x;
+				double hz = z + 0.5 - origin.z;
+				double c = hx * direction.x + hz * direction.z;
+				double a = 1.0 - direction.y * direction.y;
+				double uLow = -1.0E300;
+				double uHigh = 1.0E300;
+				if (a > 1.0E-9) {
+					double b = -2.0 * c * direction.y;
+					double d = hx * hx + hz * hz - c * c - widthSq;
+					double disc = b * b - 4.0 * a * d;
+					if (disc < -1.0E-7) {
+						return null;
+					}
+					if (disc < 0.0) {
+						disc = 0.0;
+					}
+					double root = Math.sqrt(disc);
+					double inv = 1.0 / (2.0 * a);
+					double u1 = (-b - root) * inv;
+					double u2 = (-b + root) * inv;
+					uLow = Math.min(u1, u2);
+					uHigh = Math.max(u1, u2);
+				} else {
+					double perpBase = hx * hx + hz * hz - c * c;
+					if (perpBase > widthSq + 1.0E-6) {
+						return null;
+					}
+				}
+				if (Math.abs(direction.y) > 1.0E-9) {
+					double t1 = -c / direction.y;
+					double t2 = (length - c) / direction.y;
+					uLow = Math.max(uLow, Math.min(t1, t2));
+					uHigh = Math.min(uHigh, Math.max(t1, t2));
+				} else if (c < -1.0E-6 || c > length + 1.0E-6) {
+					return null;
+				}
+				if (uLow > uHigh + 1.0E-6) {
+					return null;
+				}
+				int lo = (int) Math.ceil(uLow + origin.y - 0.5 - 1.0E-6);
+				int hi = (int) Math.floor(uHigh + origin.y - 0.5 + 1.0E-6);
+				lo = Math.max(lo, chunkMinYBound);
+				hi = Math.min(hi, chunkMaxYBound);
+				// 保留玩家脚下 3x3 整列安全区（含支撑与跳跃释放时的原站位地面）
+				if (Math.abs(x - feet.getX()) <= 1 && Math.abs(z - feet.getZ()) <= 1) {
+					lo = Math.max(lo, feet.getY() + 2);
+				}
+				if (lo > hi) {
+					return null;
+				}
+				int start = upwardFirst ? lo : Math.max(lo, Math.min(hi, floorToInt(origin.y) - 1));
+				return new ColumnState(x, z, lo, hi, start, c, upwardFirst);
+			}
+		}
+
+		private final class ColumnState {
+			private final int x;
+			private final int z;
+			private final int yLow;
+			private final int yHigh;
+			private final int startY;
+			private final double columnC;
+			private final boolean upwardFirst;
+			private int y;
+			private int phase;
+			private long deferredEpoch = Long.MIN_VALUE;
+			private boolean finished;
+
+			private ColumnState(int x, int z, int yLow, int yHigh, int startY, double columnC, boolean upwardFirst) {
+				this.x = x;
+				this.z = z;
+				this.yLow = yLow;
+				this.yHigh = yHigh;
+				this.startY = startY;
+				this.columnC = columnC;
+				this.upwardFirst = upwardFirst;
+				this.y = startY;
+			}
+
+			private void advanceY() {
+				if (upwardFirst) {
+					y++;
+					if (y > yHigh) {
+						finished = true;
+					}
+				} else if (phase == 0) {
+					y--;
+					if (y < yLow) {
+						beginSecondPhase();
+					}
+				} else {
+					y++;
+					if (y > yHigh) {
+						finished = true;
+					}
+				}
+			}
+
+			private void beginSecondPhase() {
+				phase = 1;
+				y = startY + 1;
+				if (y > yHigh) {
+					finished = true;
+				}
+			}
+
+			private void skipAirSection(int sectionMinY) {
+				if (upwardFirst || phase == 1) {
+					int nextY = sectionMinY + 16;
+					if (nextY > yHigh) {
+						finished = true;
+					} else {
+						y = nextY;
+					}
+				} else {
+					int nextY = sectionMinY - 1;
+					if (nextY < yLow) {
+						beginSecondPhase();
+					} else {
+						y = nextY;
+					}
+				}
+			}
+		}
+
 		private static CarverJob create(ServerLevel level, UUID ownerId, BlockPos feetPos, Vec3 origin,
 				Vec3 direction, double length, double width) {
 			BlockPos feet = feetPos.immutable();
+			int originBlockX = floorToInt(origin.x);
+			int originBlockZ = floorToInt(origin.z);
 			Vec3 end = origin.add(direction.scale(length));
 			double xzMargin = width + 2.0;
 			double yMargin = width + 1.0;
@@ -709,18 +890,22 @@ public final class ShockwaveManager {
 							if (candidateMinY > candidateMaxY) {
 								continue;
 							}
-							// 用未外扩区块盒 + 候选 Y 范围计算投影区间：剔除 origin 后方/通道末端之外的区块，
-							// 并把 entryT 取为该区块投影进入通道的时刻（避免外扩盒把入口提前 width 格）
+							// 用未外扩区块盒 + 候选 Y 范围（方块中心坐标）计算投影区间：
+							// 剔除 origin 后方/通道末端之外的区块，并令 entryT 为投影进入通道时刻
+							double centerBoxMinX = chunkBoxMinX + 0.5;
+							double centerBoxMaxX = chunkBoxMaxX - 0.5;
+							double centerBoxMinZ = chunkBoxMinZ + 0.5;
+							double centerBoxMaxZ = chunkBoxMaxZ - 0.5;
+							double centerBoxMinY = candidateMinY + 0.5;
+							double centerBoxMaxY = candidateMaxY + 0.5;
 							double minProj = Double.POSITIVE_INFINITY;
 							double maxProj = Double.NEGATIVE_INFINITY;
-							double boxMinY = candidateMinY;
-							double boxMaxY = candidateMaxY + 1.0;
 							for (int xi = 0; xi < 2; xi++) {
-								double x = xi == 0 ? chunkBoxMinX : chunkBoxMaxX;
+								double x = xi == 0 ? centerBoxMinX : centerBoxMaxX;
 								for (int yi = 0; yi < 2; yi++) {
-									double y = yi == 0 ? boxMinY : boxMaxY;
+									double y = yi == 0 ? centerBoxMinY : centerBoxMaxY;
 									for (int zi = 0; zi < 2; zi++) {
-										double z = zi == 0 ? chunkBoxMinZ : chunkBoxMaxZ;
+										double z = zi == 0 ? centerBoxMinZ : centerBoxMaxZ;
 										double t = (x - origin.x) * direction.x
 												+ (y - origin.y) * direction.y
 												+ (z - origin.z) * direction.z;
@@ -737,28 +922,30 @@ public final class ShockwaveManager {
 								continue;
 							}
 							double entryT = Math.max(0.0, Math.min(length, minProj));
-							// 区块中心到射线轴线的垂直距离平方：同 entryT 时优先靠近轴线/玩家的区块
-							double centerX = cx * 16.0 + 8.0;
-							double centerY = (candidateMinY + candidateMaxY + 1) * 0.5;
-							double centerZ = cz * 16.0 + 8.0;
-							double relX = centerX - origin.x;
-							double relY = centerY - origin.y;
-							double relZ = centerZ - origin.z;
-							double proj = relX * direction.x + relY * direction.y + relZ * direction.z;
-							double perpX = relX - direction.x * proj;
-							double perpY = relY - direction.y * proj;
-							double perpZ = relZ - direction.z * proj;
-							double axisDistanceSq = perpX * perpX + perpY * perpY + perpZ * perpZ;
+							// 同 entryT 时优先玩家所在/最近的区块（玩家脚下区块优先级为 0）
+							double dx = 0.0;
+							if (originBlockX < chunkBoxMinX) {
+								dx = chunkBoxMinX - originBlockX;
+							} else if (originBlockX > chunkBoxMaxX - 1.0) {
+								dx = originBlockX - (chunkBoxMaxX - 1.0);
+							}
+							double dz = 0.0;
+							if (originBlockZ < chunkBoxMinZ) {
+								dz = chunkBoxMinZ - originBlockZ;
+							} else if (originBlockZ > chunkBoxMaxZ - 1.0) {
+								dz = originBlockZ - (chunkBoxMaxZ - 1.0);
+							}
+							double prioritySq = dx * dx + dz * dz;
 							if (chunkCache.getChunkNow(cx, cz) == null) {
 								continue;
 							}
 							candidates.add(new ChunkCandidate(
-									cx, cz, entryT, candidateMinY, candidateMaxY, axisDistanceSq));
+									cx, cz, entryT, candidateMinY, candidateMaxY, prioritySq));
 						}
 					}
 				}
 				candidates.sort(Comparator.comparingDouble(ChunkCandidate::entryT)
-						.thenComparingDouble(ChunkCandidate::axisDistanceSq)
+						.thenComparingDouble(ChunkCandidate::prioritySq)
 						.thenComparingInt(ChunkCandidate::cx)
 						.thenComparingInt(ChunkCandidate::cz));
 			}
@@ -769,98 +956,92 @@ public final class ShockwaveManager {
 			if (minY > maxY) {
 				return;
 			}
-			updateEpoch++;
-			// 每 tick 都激活所有已达波前的候选区块（候选按 entryT + 轴线距离排序，追加保持顺序）
+			long tickEpoch = TICK_EPOCH;
+			if (lastTickEpoch != tickEpoch) {
+				lastTickEpoch = tickEpoch;
+				while (!waitingChunks.isEmpty()) {
+					activeChunks.addLast(waitingChunks.pollFirst());
+				}
+			}
+			// 每 tick 激活所有已达波前的候选区块（候选按 entryT + 玩家/区块距离排序）
 			while (nextCandidate < candidates.size()
 					&& candidates.get(nextCandidate).entryT <= frontDistance) {
-				ChunkCandidate candidate = candidates.get(nextCandidate++);
-				int startY = Math.max(candidate.minY, Math.min(candidate.maxY, floorToInt(origin.y)));
-				int primaryStep = direction.y > 0.5 ? 1 : -1;
-				activeChunks.addLast(new ChunkCursor(
-						candidate.cx, candidate.cz, candidate.minY, candidate.maxY, startY, primaryStep));
+				activeChunks.addLast(new ChunkCursor(candidates.get(nextCandidate++)));
 			}
-			while (budget.checksLeft > 0) {
-				// 清理已完成/已卸载的区块游标，并确认队首区块仍已加载
-				ChunkCursor head = null;
-				while (!activeChunks.isEmpty()) {
-					ChunkCursor cursor = activeChunks.peekFirst();
-					if (cursor.finished) {
+			while (budget.checksLeft > 0 && !budget.outOfTime()) {
+				if (activeChunks.isEmpty()) {
+					return;
+				}
+				ChunkCursor head = activeChunks.peekFirst();
+				if (head.finished) {
+					activeChunks.pollFirst();
+					continue;
+				}
+				if (head.loadedEpoch != tickEpoch) {
+					if (!head.bindChunk(tickEpoch)) {
 						activeChunks.pollFirst();
 						continue;
 					}
-					if (cursor.loadedEpoch != updateEpoch) {
-						if (level.getChunkSource().getChunkNow(cursor.cx, cursor.cz) == null) {
-							activeChunks.pollFirst();
-							continue;
-						}
-						cursor.loadedEpoch = updateEpoch;
-					}
-					head = cursor;
-					break;
 				}
-				if (head == null) {
-					return;
-				}
-
-				int x = head.x;
-				int y = head.y;
-				int z = head.z;
-				budget.checksLeft--;
-				BlockPos pos = new BlockPos(x, y, z);
-
-				boolean skip = false;
-				// 保留玩家脚下 3x3 整列安全区（含支撑与跳跃释放时的原站位地面）
-				if (Math.abs(x - feet.getX()) <= 1
-						&& Math.abs(z - feet.getZ()) <= 1
-						&& y <= feet.getY() + 1) {
-					skip = true;
-				}
-				if (!skip) {
-					double px = x + 0.5 - origin.x;
-					double py = y + 0.5 - origin.y;
-					double pz = z + 0.5 - origin.z;
-					double t = px * direction.x + py * direction.y + pz * direction.z;
-					if (t < 0.0 || t > length) {
-						skip = true;
-					} else {
-						double rx = px - direction.x * t;
-						double ry = py - direction.y * t;
-						double rz = pz - direction.z * t;
-						if (rx * rx + ry * ry + rz * rz > widthSq) {
-							skip = true;
-						} else if (t > frontDistance) {
-							// 方块尚未被波前扫过：保留游标等待，并退还本次等待检查配额（避免空转消耗预算）
-							budget.checksLeft++;
-							return;
-						}
-					}
-				}
-				BlockState state = null;
-				if (!skip) {
-					if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)
-							|| !level.getWorldBorder().isWithinBounds(pos)) {
-						skip = true;
-					}
-				}
-				if (!skip) {
-					state = level.getBlockState(pos);
-					if (state.isAir()
-							|| !state.getFluidState().isEmpty()
-							|| state.getDestroySpeed(level, pos) < 0.0f
-							|| state.is(BlockTags.WITHER_IMMUNE)) {
-						skip = true;
-					}
-				}
-				if (skip) {
-					head.advance();
-					if (head.finished) {
-						activeChunks.pollFirst();
+				if (!head.ensureColumn(tickEpoch)) {
+					activeChunks.pollFirst();
+					if (!head.finished) {
+						// 该区块所有柱都在等待波前：本 tick 休眠，下个 tick 恢复
+						waitingChunks.addLast(head);
 					}
 					continue;
 				}
-
-				// 破坏预算不足：保留当前游标，下个 tick 继续该方块
+				ColumnState col = head.current;
+				int x = col.x;
+				int y = col.y;
+				int z = col.z;
+				int sectionIndex = head.chunk.getSectionIndex(y);
+				LevelChunkSection section = head.sections[sectionIndex];
+				int sectionMinY = head.chunkMinY + (sectionIndex << 4);
+				if (section.hasOnlyAir()) {
+					// 空气 section 整段跳过，仅计 1 次廉价检查
+					budget.checksLeft--;
+					col.skipAirSection(sectionMinY);
+					if (col.finished) {
+						head.current = null;
+					}
+					continue;
+				}
+				budget.checksLeft--;
+				BlockState state = section.getBlockState(x & 15, y - sectionMinY, z & 15);
+				if (state.isAir()) {
+					// 空气不参与 frontDistance 等待，直接推进，避免空气层卡住波前
+					col.advanceY();
+					if (col.finished) {
+						head.current = null;
+					}
+					continue;
+				}
+				double t = col.columnC + (y + 0.5 - origin.y) * direction.y;
+				if (t < -1.0E-6 || t > length + 1.0E-6) {
+					col.advanceY();
+					if (col.finished) {
+						head.current = null;
+					}
+					continue;
+				}
+				if (t > frontDistance + 1.0E-6) {
+					// 当前柱超前波前：延迟到后续 tick（不阻塞其它柱/区块），本块保留
+					head.deferCurrent(tickEpoch);
+					continue;
+				}
+				BlockPos pos = new BlockPos(x, y, z);
+				if (!state.getFluidState().isEmpty()
+						|| state.getDestroySpeed(level, pos) < 0.0f
+						|| state.is(BlockTags.WITHER_IMMUNE)) {
+					col.advanceY();
+					if (col.finished) {
+						head.current = null;
+					}
+					continue;
+				}
 				if (budget.blocksLeft <= 0) {
+					budget.checksLeft++;
 					return;
 				}
 
@@ -881,15 +1062,15 @@ public final class ShockwaveManager {
 						level.levelEvent(null, 2001, pos, Block.getId(state));
 					}
 				}
-				head.advance();
-				if (head.finished) {
-					activeChunks.pollFirst();
+				col.advanceY();
+				if (col.finished) {
+					head.current = null;
 				}
 			}
 		}
 
 		private boolean isDone() {
-			return activeChunks.isEmpty() && nextCandidate >= candidates.size();
+			return activeChunks.isEmpty() && waitingChunks.isEmpty() && nextCandidate >= candidates.size();
 		}
 	}
 
