@@ -1,10 +1,13 @@
 package io.github.pymili.realpower.client;
 
+import io.github.pymili.realpower.client.particle.PowerCircleParticle;
 import io.github.pymili.realpower.client.shake.ClientShakeState;
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
+import io.github.pymili.realpower.particle.ModParticles;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;
 
 public class RealPowerClient implements ClientModInitializer {
 	@Override
@@ -19,5 +22,9 @@ public class RealPowerClient implements ClientModInitializer {
 				ClientShakeState.tick();
 			}
 		});
+
+		ParticleFactoryRegistry.getInstance().register(ModParticles.POWER_CIRCLE,
+				sprites -> (options, level, x, y, z, vx, vy, vz) ->
+						new PowerCircleParticle(level, x, y, z, options, sprites));
 	}
 }

@@ -1,6 +1,7 @@
 package io.github.pymili.realpower;
 
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
+import io.github.pymili.realpower.particle.ModParticles;
 import io.github.pymili.realpower.registry.ModBlocks;
 import io.github.pymili.realpower.registry.ModItemGroups;
 import io.github.pymili.realpower.registry.ModItems;
@@ -26,6 +27,7 @@ public class RealPower implements ModInitializer {
 		// Proceed with mild caution.
 
 		PowerSwordShakePayload.register();
+		ModParticles.initialize();
 		ModItems.initialize();
 		ModBlocks.initialize();
 		ModItemGroups.initialize();

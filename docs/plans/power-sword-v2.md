@@ -46,7 +46,7 @@
 ### 3.1 自定义粒子
 
 - 主源码 `particle/ModParticles`：`POWER_CIRCLE` 注册到 `BuiltInRegistries.PARTICLE_TYPE`（`ParticleType`/`ParticleOptions` 按 1.21.4 实际 API 实现，携带 `color`/`scale` 或采用固定贴图 + 客户端 setColor；以研究子代理核对结果为准）
-- 客户端 `client/particle/PowerCircleParticle` 继承 1.21.4 合适的粒子基类，读取法阵贴图 `textures/particle/power_circle.png`（由主代理用 PIL 生成：透明底、白色/亮色法阵纹路便于染色，64×64 或 32×32），实现旋转、缩放/淡出
+- 客户端 `client/particle/PowerCircleParticle` 继承 1.21.4 合适的粒子基类，读取法阵贴图 `textures/particle/power_circle.png`（已用 PIL 生成 32×32 透明底白色/淡紫法阵纹路，便于 setColor 染色），实现旋转、缩放/淡出
 - 资源：`assets/real-power/particles/power_circle.json` + `textures/particle/power_circle.png`
 - 客户端入口 `RealPowerClient.onInitializeClient` 注册 ParticleProvider（Fabric 1.21.4 正确 API）
 
@@ -133,5 +133,5 @@
 
 ## 8. 跟踪链接
 
-- PR：待创建
+- PR：#2 https://github.com/PYmili/real-power/pull/2
 - Issue：无
