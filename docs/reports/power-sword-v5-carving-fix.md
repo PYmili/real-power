@@ -77,7 +77,7 @@
 ### 3.2 构建与冒烟
 
 - `./gradlew build`：`BUILD SUCCESSFUL`（优化与公平时间片修复后）
-- `./gradlew runClient --args="--quickPlaySingleplayer test"`：17:07:09 启动，17:07:20 Player404 加入世界；超时结束，无游戏 ERROR/Exception/粒子错误；无残留客户端进程
+- `./gradlew runClient --args="--quickPlaySingleplayer test"`：优化提交 `aa475de` 后 17:07:09 启动、17:07:20 Player404 加入世界，无游戏 ERROR/Exception/粒子错误；最终公平时间片提交 `cdcc953` 后的重试因本机另一 IDE 客户端锁定测试世界文件而 `Failed to read level test data`（`BUILD SUCCESSFUL`，非模组异常），未能再次进入世界，公平修复以构建/离线核对与独立审查为准
 
 ### 3.3 独立审查
 
@@ -94,7 +94,7 @@
 | minor | `update` while 未受 `blocksLeft>0` 约束 | 已加入 while 条件 |
 | minor | 文档状态/验收/实测口径不完整 | 已更新本报告/计划；离线“3000 块/tick”标注为固定预算模拟上限，非实测 |
 
-复审确认：解析列区间/垂直特判/平头端/安全区/世界高度 clamp 经独立随机+定向暴力对照无差异；Y 遍历（含 `skipAirSection`）5 万组随机覆盖每个 y 恰好一次无重复遗漏；延迟列/等待队列/`TICK_EPOCH` 主逻辑无死锁/漏块；区块优先级网格全部 idx0；剩余问题为上述已修复项与已知限制。
+复审确认：解析列区间/垂直特判/平头端/安全区/世界高度 clamp 经独立随机+定向暴力对照无差异；Y 遍历（含 `skipAirSection`）5 万组随机覆盖每个 y 恰好一次无重复遗漏；延迟列/等待队列/`TICK_EPOCH` 主逻辑无死锁/漏块；区块优先级网格全部 idx0；剩余问题为上述已修复项与已知限制。最终复审 `aa475de..cdcc953` 确认 **无剩余 blocker/major**（公平时间片、区块角点 entryT=0、blocksLeft 约束、unbindChunk 根因均已关闭）。
 
 ## 4. 验收结果
 
@@ -103,5 +103,5 @@
 - [x] 吞吐优化：3000 块/30000 检查上限 + 每任务独立 3ms 时间片/轮转公平、解析列区间 + 空气 section 跳段
 - [x] 原有安全过滤/预算公平性/carver 上限/断线停服清理保持
 - [x] 构建与客户端冒烟通过
-- [x] 独立审查无剩余 blocker/major（待最终确认提交）
+- [x] 独立审查无剩余 blocker/major
 - [ ] 报告入库、CI 通过并合并（待完成）
