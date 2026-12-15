@@ -63,6 +63,7 @@ public class PowerSwordItem extends SwordItem {
 	// 视觉粒子 scale 上限（Options 同步为 64）
 	static final double MAX_VISUAL_SCALE = 64.0;
 	private static final double CHARGE_PARTICLE_VIEW_RADIUS = 64.0;
+	private static final double FACING_CIRCLE_DISTANCE = 1.5;
 
 	private static final int HEALTH_DRAIN_INTERVAL = 20;
 	private static final float HEALTH_DRAIN_AMOUNT = 2.0f;
@@ -290,7 +291,7 @@ public class PowerSwordItem extends SwordItem {
 
 		if (ticks > 0 && ticks % CHARGE_CIRCLE_INTERVAL == 0) {
 			spawnChargeCircle(level, player, tier, chargeLevel);
-			spawnVerticalChargeCircle(level, player, chargeLevel);
+			spawnFacingChargeCircle(level, player, chargeLevel);
 		}
 		int particleInterval = ticks > MAX_CHARGE_TICKS ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
 		int soundInterval = ticks > MAX_CHARGE_TICKS ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
@@ -466,30 +467,18 @@ public class PowerSwordItem extends SwordItem {
 				1, 0.0, 0.0, 0.0, 0.0);
 	}
 
-	private static void spawnVerticalChargeCircle(ServerLevel level, ServerPlayer player, long chargeLevel) {
-		Vec3 look = player.getLookAngle();
-		double forwardX = look.x;
-		double forwardZ = look.z;
-		double horizontalLen = Math.sqrt(forwardX * forwardX + forwardZ * forwardZ);
-		if (horizontalLen < 1.0E-4) {
-			double yaw = Math.toRadians(player.getYRot());
-			forwardX = -Math.sin(yaw);
-			forwardZ = Math.cos(yaw);
-		} else {
-			forwardX /= horizontalLen;
-			forwardZ /= horizontalLen;
-		}
-		double x = player.getX() + forwardX * 1.5;
-		double z = player.getZ() + forwardZ * 1.5;
+	private static void spawnFacingChargeCircle(ServerLevel level, ServerPlayer player, long chargeLevel) {
+		Vec3 look = getLookDirection(player);
+		// 法阵平面法线跟随完整 3D 视线（含俯仰/偏航），位于视线前方、始终面向玩家
+		Vec3 center = player.getEyePosition().add(look.scale(FACING_CIRCLE_DISTANCE));
 		float scale = (float) Math.min(rawWidthFor(chargeLevel), MAX_VISUAL_SCALE);
 		int color = colorFor(chargeLevel);
-		// 抬高圆心使法阵最低点贴近地面（含 pulse 外扩最大可见半径约 1.13*scale）；法线朝向玩家避免背面镜像
-		double y = player.getY() + Math.max(1.0, scale * 1.14 + 0.15);
 		Vec3 playerPos = player.position();
 		ShockwaveManager.sendParticleNear(level, playerPos, CHARGE_PARTICLE_VIEW_RADIUS,
-				new PowerCircleParticleOptions(color, scale, (float) -forwardX, 0.0f, (float) -forwardZ,
+				new PowerCircleParticleOptions(color, scale,
+						(float) -look.x, (float) -look.y, (float) -look.z,
 						PowerCircleParticleOptions.STYLE_SIGIL),
-				x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
+				center.x, center.y, center.z, 1, 0.0, 0.0, 0.0, 0.0);
 	}
 
 	private static void applyWindField(ServerLevel level, ServerPlayer player, int tier, int ticks) {
