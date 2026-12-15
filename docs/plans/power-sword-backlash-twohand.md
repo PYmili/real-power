@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-backlash-twohand`
 > 基线：`main @ 3c91bb7`
-> 状态：验收通过，待最终 CI 后合并
+> 状态：已合并（merge commit `70d72f8`，PR #9）
 > 结果：`docs/reports/power-sword-backlash-twohand.md`
 
 ## 1. 需求与已确认选择
@@ -125,7 +125,7 @@ damage = min(20.0 * 5.0^progress, 1.0E30f)  // Double.isFinite 检查，非有�
 - [x] 反噬走真实 `hurtServer` 伤害并使用自定义 `real-power:power_sword_backlash`（自定义死亡消息、无视护甲/抗性/保护、无随机击退），可致死；存活且≤半格自动释放；创造/旁观安全；不打断蓄力
 - [x] 主手持力量之剑时第一/第三人称均呈双手持剑姿态；副手物品隐藏/使用中回退原版；非力量之剑不受影响
 - [x] 数值/资源校验、datagen、build、客户端冒烟通过；独立审查无剩余 blocker/major
-- [ ] README/计划/报告同步；CI 通过并合并到 `main`
+- [x] README/计划/报告同步；CI 通过并合并到 `main`（`42b863b` 两条 build 均 `success`；合并提交 `70d72f8`）
 
 ## 7. 风险与回滚
 

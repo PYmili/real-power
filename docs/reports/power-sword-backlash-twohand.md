@@ -4,7 +4,7 @@
 - PR：#9 https://github.com/PYmili/real-power/pull/9
 - 基线：`main @ 3c91bb7`
 - 提交：`0b0f43d`（计划）、`84e5a43`（实现）、`ca0f480`（审查修复：服务端顺序/视觉进度、模型单手变换 + 运行时双手增量）、`58aef17`（游泳/鞘翅回退修复）、文档提交
-- 合并提交：待合并
+- 合并提交：`70d72f8`（PR #9，2026-12-15）
 - 计划：`docs/plans/power-sword-backlash-twohand.md`
 
 ## 1. 需求与确认的设计
@@ -72,7 +72,7 @@
 - 其余 minor：潜行/挥砍补偿已加；第一人称 `swingArm` 位移已补；Slim/Alex 0.5px 偏移作为已知 minor 记录。
 
 ### 3.4 CI
-- `ca0f480` 两条 build 均 `success`；`84e5a43` push build `success`、PR 运行因 Maven Central 429 失败；最终提交 `58aef17` 与文档提交的 CI 结果在合并前复核并记录于 main 文档。
+- `ca0f480` 两条 build 均 `success`；`84e5a43` push build `success`、PR 运行因 Maven Central 429 失败；最终提交 `42b863b` 的 push/pull_request 两条 build 均 `success`（2026-12-15 合并前复核）。
 
 ## 4. 验收结果
 
@@ -81,7 +81,7 @@
 - [x] 反噬走真实 `hurtServer` 伤害并使用自定义 `real-power:power_sword_backlash`（自定义死亡消息、无视护甲/抗性/保护、无随机击退），可致死；存活且≤半格自动释放（含反噬前预检查）；创造/旁观安全；不打断蓄力
 - [x] 主手持力量之剑时第一/第三人称双手持剑；副手隐藏/使用中回退；游泳/鞘翅回退；非玩家/副手槽位仍用原版单手变换
 - [x] 数值/资源校验、datagen、build、客户端冒烟通过；独立审查复核无剩余 blocker/major
-- [ ] README/CLAUDE/计划/报告同步；CI 通过并合并到 `main`
+- [x] README/CLAUDE/计划/报告同步；CI 通过并合并到 `main`（`42b863b` 两条 build 均 `success`；合并提交 `70d72f8`）
 
 ## 5. 已知限制
 
