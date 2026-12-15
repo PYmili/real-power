@@ -891,6 +891,10 @@ def face_uv(face: str, frm, to, material) -> list[float]:
         return [uv_value(u0), uv_value(v0), uv_value(u1), uv_value(v1)]
 
     if kind == "full":
+        # full-face textures are painted in model x/y coordinates; FaceInfo makes
+        # north and east run right-to-left, so flip U there to keep the art aligned
+        if face in ("north", "east"):
+            return [uv_value(rx + rw), uv_value(ry), uv_value(rx), uv_value(ry + rh)]
         return [uv_value(rx), uv_value(ry), uv_value(rx + rw), uv_value(ry + rh)]
 
     if face in ("south", "north"):
