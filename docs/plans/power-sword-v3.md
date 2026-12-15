@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-v3`
 > 基线：`main @ 6f81a54`
-> 状态：开发中
+> 状态：验收通过/待合并
 > 结果：`docs/reports/power-sword-v3-acceptance.md`
 
 ## 1. 目标
@@ -37,7 +37,10 @@
   - 风场范围内所有生物（排除施放者本人及自身当前载具以避免自我推进）持续受到：
     - 径向吹开（沿用 v2 推力/速度上限逻辑，按阶段/层级缩放）
     - 冻结：`target.setTicksFrozen(target.getTicksRequiredToFreeze())`（`canFreeze()` 为 false 的实体跳过），并施加短时 `MOVEMENT_SLOWDOWN`（amplifier 2）以强化冻结表现；离开范围后原版自然衰减
-  - 单 tick 处理数量上限 128 个实体用于性能保护（大半径场景）
+  - 风场仅在有效蓄力（≥20 tick 且 ≤100 tick，即 1..5 秒窗口）生效，每 2 tick 处理一次；通过 `Level.getEntities(..., limit=128)` 提前终止查询（单次上限 128 个实体）
+- 风场目标：排除盔甲架、所有坐骑/乘客/玩家控制载具、创造/旁观玩家；其他玩家在关闭 PvP 时跳过；村民/宠物/被动动物按需求保留受影响
+- 冻结/缓慢降频刷新：冻结每 8 tick 刷新 `setTicksFrozen(required)`（视觉+减速，不触发无归属冻结伤害），缓慢每 20 tick 施加 `MOVEMENT_SLOWDOWN` 60 tick II；推力每 2 tick 施加并设 `hurtMarked`
+- 竖直法阵：圆心 `player.getY() + max(1.0, scale*1.05+0.15)` 贴地放置、法线朝向玩家（`-forward`）；释放路径法线 `-direction` 朝向来者；粒子 scale 上限 20
 - 保留 v2 其余机制：平头直线圆柱破坏、容器/战利品表清空无掉落、3×3 整列安全区、400 块/tick 队列、视觉落雷 + 手动雷击、屏幕震动、客户端 payload/clamp、多人客户端安装要求等
 
 ### 不在本次范围
@@ -49,7 +52,7 @@
 
 ### 3.1 粒子朝向
 
-- `PowerCircleParticleOptions(int color, float scale, float normalX, float normalY, float normalZ)`：compact constructor 归一化 normal（零向量回退 `(0,1,0)`）、scale 有限并 clamp 0.05..64、color `& 0xFFFFFF`
+- `PowerCircleParticleOptions(int color, float scale, float normalX, float normalY, float normalZ)`：compact constructor 归一化 normal（零向量回退 `(0,1,0)`）、scale 有限并 clamp 0.05..20、color `& 0xFFFFFF`
 - 客户端 `PowerCircleParticle.render`：
   - 由法线 `N` 选两个正交基 `U/V`：地面 `N=(0,1,0)` 时 `U=(1,0,0)`、`V=cross(N,U)`；竖直法阵 `U=normalize(cross(N, (0,1,0)))` 或直接以世界 Y 为上轴、`V=cross(N, Y)`，在平面内绕法线旋转四角
   - 保持相机相对坐标、UV 与绕序正确定性、颜色/alpha/淡入淡出、`PARTICLE_SHEET_TRANSLUCENT` 全亮
@@ -111,15 +114,15 @@
 
 ## 6. 验收标准
 
-- [ ] 自定义粒子支持水平与玩家朝向竖直平面，位置/朝向/尺寸/UV 正确
-- [ ] 蓄力等级 1..40（粒度×10），伤害/长度/宽度按等级映射
-- [ ] 生存/冒险模式半血（1 点）时立即自动释放当前蓄力
-- [ ] 伤害对所有生物（除施放者外）生效
-- [ ] 脚底法阵与风场半径扩大 5 倍，范围内生物被冻结（canFreeze 实体）并被吹开
-- [ ] 保留 v2 全部安全逻辑与构建产物资源
-- [ ] `./gradlew build`、`./gradlew runDatagen`、客户端冒烟通过
-- [ ] 独立审查无剩余 blocker/major
-- [ ] 验收报告写入 `docs/reports/power-sword-v3-acceptance.md`
+- [x] 自定义粒子支持水平与玩家朝向竖直平面，位置/朝向/尺寸/UV 正确
+- [x] 蓄力等级 1..40（粒度×10），伤害/长度/宽度按等级映射
+- [x] 生存/冒险模式半血（1 点）时立即自动释放当前蓄力
+- [x] 伤害对所有生物（除施放者外）生效
+- [x] 脚底法阵与风场半径扩大 5 倍，范围内生物被冻结（canFreeze 实体）并被吹开
+- [x] 保留 v2 全部安全逻辑与构建产物资源
+- [x] `./gradlew build`、`./gradlew runDatagen`、客户端冒烟通过
+- [x] 独立审查无剩余 blocker/major
+- [x] 验收报告写入 `docs/reports/power-sword-v3-acceptance.md`
 
 ## 7. 风险与已发现问题
 
