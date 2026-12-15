@@ -3,7 +3,7 @@
 - 分支：`feat/power-sword`
 - PR：#1 https://github.com/PYmili/real-power/pull/1
 - 基线：`10b56e6`（main）
-- 功能提交：`44b4c01` + 审查修复 `155fa73`
+- 功能提交：`44b4c01` + 审查修复 `155fa73`、`f46f7ec`
 - 计划：`docs/plans/power-sword.md`
 
 ## 1. 交付内容
@@ -86,7 +86,9 @@
 
 - 客户端/网络/资源审查代理：**无剩余阻断项，可合并**；确认震动首帧补偿、标签/模型说明、`.cache` 排除生效；指出验收报告当时未提交（已在本提交纳入）。
 - 性能/安全审查代理：**无剩余阻断项，可合并**；确认落雷视觉化+手动伤害、目标过滤、400 块/tick 分批、3×3 整列安全区、Clearable 清理与归因修复有效。
-- 核心玩法审查代理：复核确认此前各项修复有效，但发现 1 项剩余 major（未打开战利品表容器仍会掉落生成物品）；已修复（`RandomizableContainer.setLootTable(null)` + seed 清零再清空），并重新构建通过；已发回该代理做最终确认。
+- 核心玩法审查代理：复核确认此前各项修复有效，发现 1 项剩余 major（未打开战利品表容器仍会掉落生成物品）；已修复（`RandomizableContainer.setLootTable(null)` + seed 清零再清空）并重新构建，最终复核结论：**无剩余阻断项，可合并**。
+
+最终结论：三位审阅代理均确认无 blocker/major 遗留，可合并。
 
 ### 非阻断 caveat 与后续改进
 
