@@ -5,6 +5,7 @@ import io.github.pymili.realpower.network.PowerSwordShakePayload;
 import io.github.pymili.realpower.registry.ModItems;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -19,20 +20,27 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -48,10 +56,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class PowerSwordItem extends SwordItem {
 	public static final String TOOLTIP_KEY = "tooltip.real-power.power_sword";
@@ -66,10 +79,11 @@ public class PowerSwordItem extends SwordItem {
 	private static final int CHARGE_SOUND_INTERVAL = 10;
 
 	private static final int MAX_LIGHTNING_BOLTS = 8;
+	private static final int BLOCKS_PER_TICK = 400;
 
 	private static final ResourceLocation CHARGE_SLOW_ID = RealPower.id("power_sword_charge_slow");
 
-	// 阶段 0..4（"阶段 x" 的数值按需求映射到索引）
+	// 阶段 0..4
 	private static final int[] STAGE_RADII = {0, 2, 4, 6, 8};
 	private static final float[] STAGE_DAMAGE = {0.0f, 20.0f, 35.0f, 60.0f, 100.0f};
 	private static final int[] STAGE_FIRE_TICKS = {0, 40, 80, 120, 200};
@@ -78,6 +92,11 @@ public class PowerSwordItem extends SwordItem {
 	// 玩家基础伤害 1 + (5 + 下界合金 4) = 10；玩家基础攻速 4.0 + (-2.4) = 1.6
 	private static final float SWORD_ATTACK_DAMAGE = 5.0f;
 	private static final float SWORD_ATTACK_SPEED = -2.4f;
+
+	// 记录开始蓄力时所在的快捷栏槽位（-1 表示副手），用于识别切换到另一把力量之剑。
+	private static final Map<UUID, Integer> CHARGE_SOURCE_SLOT = new HashMap<>();
+	// 大批量地形破坏按 tick 分批执行，避免半径 8 时单 tick 数千次方块更新造成 TPS 尖峰。
+	private static final Deque<DestructionBatch> DESTRUCTION_QUEUE = new ArrayDeque<>();
 
 	public PowerSwordItem(Item.Properties properties) {
 		super(ToolMaterial.NETHERITE, SWORD_ATTACK_DAMAGE, SWORD_ATTACK_SPEED, withComponents(properties));
@@ -95,6 +114,10 @@ public class PowerSwordItem extends SwordItem {
 		ItemStack stack = player.getItemInHand(hand);
 		if (player.getCooldowns().isOnCooldown(stack)) {
 			return InteractionResult.FAIL;
+		}
+		if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer) {
+			int slot = hand == InteractionHand.MAIN_HAND ? serverPlayer.getInventory().selected : -1;
+			CHARGE_SOURCE_SLOT.put(serverPlayer.getUUID(), slot);
 		}
 		player.startUsingItem(hand);
 		return InteractionResult.CONSUME;
@@ -138,6 +161,10 @@ public class PowerSwordItem extends SwordItem {
 			return false;
 		}
 		removeChargeSlow(player);
+		CHARGE_SOURCE_SLOT.remove(player.getUUID());
+		if (!player.isAlive()) {
+			return false;
+		}
 
 		int chargedTicks = Mth.clamp(getUseDuration(stack, entity) - remainingTime, 0, MAX_CHARGE_TICKS);
 		int stage = stageFor(chargedTicks);
@@ -146,12 +173,16 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		player.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
+		// 释放后给施放者极短的保护窗口
+		player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 4));
+		player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 60, 0));
 
 		double radius = STAGE_RADII[stage];
-		List<LivingEntity> hitTargets = damageTargets(serverLevel, player, stage, radius);
+		List<LivingEntity> targets = findTargets(serverLevel, player, radius);
 		if (stage >= 4) {
-			strikeLightning(serverLevel, player, hitTargets);
+			strikeLightning(serverLevel, player, targets);
 		}
+		applyAreaDamage(serverLevel, player, stage, targets);
 		destroyTerrain(serverLevel, player, (int) radius);
 		sendShake(serverLevel, player, stage, radius);
 		spawnReleaseParticles(serverLevel, player, stage, radius);
@@ -161,16 +192,46 @@ public class PowerSwordItem extends SwordItem {
 
 	public static void registerEvents() {
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
+			processDestructionQueue();
 			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 				tickCharge(player);
+			}
+		});
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			ServerPlayer player = handler.getPlayer();
+			if (player != null) {
+				CHARGE_SOURCE_SLOT.remove(player.getUUID());
 			}
 		});
 	}
 
 	private static void tickCharge(ServerPlayer player) {
+		if (!player.isAlive()) {
+			removeChargeSlow(player);
+			CHARGE_SOURCE_SLOT.remove(player.getUUID());
+			if (player.isUsingItem()) {
+				player.stopUsingItem();
+			}
+			return;
+		}
 		if (!player.isUsingItem() || !player.getUseItem().is(ModItems.POWER_SWORD)) {
 			removeChargeSlow(player);
+			CHARGE_SOURCE_SLOT.remove(player.getUUID());
 			return;
+		}
+
+		Integer sourceSlot = CHARGE_SOURCE_SLOT.get(player.getUUID());
+		if (sourceSlot != null) {
+			boolean switched = sourceSlot >= 0
+					? player.getInventory().selected != sourceSlot
+					: player.getUsedItemHand() != InteractionHand.OFF_HAND;
+			if (switched) {
+				// 切换到另一把力量之剑或其它槽位：只取消，不释放
+				player.stopUsingItem();
+				removeChargeSlow(player);
+				CHARGE_SOURCE_SLOT.remove(player.getUUID());
+				return;
+			}
 		}
 
 		ensureChargeSlow(player);
@@ -187,10 +248,12 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		ServerLevel level = player.serverLevel();
-		if (ticks % PARTICLE_INTERVAL == 0) {
+		int particleInterval = ticks > MAX_CHARGE_TICKS ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
+		int soundInterval = ticks > MAX_CHARGE_TICKS ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
+		if (ticks % particleInterval == 0) {
 			spawnChargeParticles(level, player, chargeTicks, stage);
 		}
-		if (ticks > 0 && ticks % CHARGE_SOUND_INTERVAL == 0) {
+		if (ticks > 0 && ticks % soundInterval == 0) {
 			playChargeSound(level, player, chargeTicks, stage);
 		}
 	}
@@ -273,34 +336,66 @@ public class PowerSwordItem extends SwordItem {
 				SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, volume, pitch);
 	}
 
-	private static List<LivingEntity> damageTargets(ServerLevel level, ServerPlayer player, int stage, double radius) {
-		List<LivingEntity> hitTargets = new ArrayList<>();
-		List<LivingEntity> candidates = level.getEntitiesOfClass(
+	private static List<LivingEntity> findTargets(ServerLevel level, ServerPlayer player, double radius) {
+		List<LivingEntity> targets = new ArrayList<>();
+		for (LivingEntity target : level.getEntitiesOfClass(
 				LivingEntity.class,
 				player.getBoundingBox().inflate(radius),
-				target -> isValidTarget(player, target)
-		);
+				candidate -> isValidTarget(player, candidate)
+		)) {
+			if (target.distanceToSqr(player) <= radius * radius && target.isAlive() && !target.isRemoved()) {
+				targets.add(target);
+			}
+		}
+		return targets;
+	}
 
+	private static boolean isValidTarget(ServerPlayer player, LivingEntity target) {
+		if (target == player || target.isRemoved() || !target.isAlive()) {
+			return false;
+		}
+		if (target instanceof Player) {
+			return false;
+		}
+		if (target instanceof ArmorStand) {
+			return false;
+		}
+		if (target instanceof AbstractVillager || target instanceof IronGolem) {
+			return false;
+		}
+		// 排除玩家拥有的生物（驯服宠物、马/驴/羊驼、悦灵等）
+		if (target instanceof OwnableEntity) {
+			return false;
+		}
+		if (target instanceof TamableAnimal tamable && tamable.isTame()) {
+			return false;
+		}
+		// 排除牛、羊、猪、鸡、鱼等被动生物，只保留敌对/中立目标
+		if (target instanceof AgeableMob && !(target instanceof Enemy) && !(target instanceof NeutralMob)) {
+			return false;
+		}
+		return true;
+	}
+
+	private static void applyAreaDamage(ServerLevel level, ServerPlayer player, int stage, List<LivingEntity> targets) {
 		float halfDamage = STAGE_DAMAGE[stage] * 0.5f;
 		DamageSource physicalSource = level.damageSources().playerAttack(player);
-		DamageSource magicSource = level.damageSources().magic();
+		// 使用带玩家为攻击者的魔法伤害源，保持无视护甲且击杀归属正确
+		DamageSource magicSource = level.damageSources().source(DamageTypes.MAGIC, player, player);
 
-		for (LivingEntity target : candidates) {
-			if (target.distanceToSqr(player) > radius * radius || !target.isAlive() || target.isRemoved()) {
+		for (LivingEntity target : targets) {
+			if (!target.isAlive() || target.isRemoved()) {
 				continue;
 			}
 
-			hitTargets.add(target);
-
 			target.invulnerableTime = 0;
-			target.hurtServer(level, physicalSource, halfDamage);
+			boolean damaged = target.hurtServer(level, physicalSource, halfDamage);
 			if (target.isAlive()) {
 				// 清除受击无敌时间，确保魔法伤害也能命中
 				target.invulnerableTime = 0;
-				target.hurtServer(level, magicSource, halfDamage);
+				damaged |= target.hurtServer(level, magicSource, halfDamage);
 			}
-
-			if (!target.isAlive()) {
+			if (!damaged || !target.isAlive()) {
 				continue;
 			}
 
@@ -322,43 +417,28 @@ public class PowerSwordItem extends SwordItem {
 				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
 			}
 		}
-		return hitTargets;
-	}
-
-	private static boolean isValidTarget(ServerPlayer player, LivingEntity target) {
-		if (target == player || target.isRemoved() || !target.isAlive()) {
-			return false;
-		}
-		if (target instanceof Player) {
-			return false;
-		}
-		if (target instanceof AbstractVillager) {
-			return false;
-		}
-		if (target instanceof IronGolem) {
-			return false;
-		}
-		// 排除玩家驯服的宠物
-		if (target instanceof TamableAnimal tamable && tamable.isTame()) {
-			return false;
-		}
-		return true;
 	}
 
 	private static void strikeLightning(ServerLevel level, ServerPlayer player, List<LivingEntity> targets) {
-		// 先给施放者保护，避免后续落雷误伤
-		player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 4));
-		player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 60, 0));
-
 		List<LivingEntity> candidates = new ArrayList<>(targets);
 		RandomSource random = level.getRandom();
 		int boltCount = Math.min(MAX_LIGHTNING_BOLTS, candidates.size());
+		DamageSource lightningSource = level.damageSources().source(DamageTypes.LIGHTNING_BOLT, player, player);
 		for (int i = 0; i < boltCount; i++) {
 			LivingEntity victim = candidates.remove(random.nextInt(candidates.size()));
+			// 使用纯视觉落雷，避免原版无过滤 3 格 AoE 误伤友方与引燃方块
 			LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
 			if (bolt != null) {
+				bolt.setVisualOnly(true);
+				bolt.setCause(player);
 				bolt.moveTo(victim.getX(), victim.getY(), victim.getZ());
 				level.addFreshEntity(bolt);
+			}
+			// 只对被选中的合法目标手动结算雷击伤害
+			victim.invulnerableTime = 0;
+			victim.hurtServer(level, lightningSource, 5.0f);
+			if (victim.isAlive()) {
+				victim.igniteForTicks(160);
 			}
 		}
 	}
@@ -381,9 +461,8 @@ public class PowerSwordItem extends SwordItem {
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
 				for (int z = minZ; z <= maxZ; z++) {
-					// 保留玩家脚下 3x3x3 安全区
-					if (Math.abs(x - feet.getX()) <= 1 && Math.abs(z - feet.getZ()) <= 1
-							&& y >= feet.getY() - 1 && y <= feet.getY() + 1) {
+					// 保留玩家脚下 3x3 整列安全区（含支撑与跳跃释放时的原站位地面）
+					if (Math.abs(x - feet.getX()) <= 1 && Math.abs(z - feet.getZ()) <= 1 && y <= feet.getY() + 1) {
 						continue;
 					}
 
@@ -404,7 +483,8 @@ public class PowerSwordItem extends SwordItem {
 					}
 
 					BlockPos pos = new BlockPos(x, y, z);
-					if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+					if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)
+							|| !level.getWorldBorder().isWithinBounds(pos)) {
 						continue;
 					}
 
@@ -426,17 +506,38 @@ public class PowerSwordItem extends SwordItem {
 			}
 		}
 
-		int broken = 0;
-		for (BlockPos pos : toBreak) {
-			BlockState state = level.getBlockState(pos);
-			if (state.isAir()) {
-				continue;
-			}
-			if (level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) {
-				if ((broken & 15) == 0) {
-					level.levelEvent(null, 2001, pos, Block.getId(state));
+		if (!toBreak.isEmpty()) {
+			DESTRUCTION_QUEUE.addLast(new DestructionBatch(level, new ArrayList<>(toBreak)));
+		}
+	}
+
+	private static void processDestructionQueue() {
+		int budget = BLOCKS_PER_TICK;
+		while (budget > 0 && !DESTRUCTION_QUEUE.isEmpty()) {
+			DestructionBatch batch = DESTRUCTION_QUEUE.peekFirst();
+			ServerLevel level = batch.level;
+			while (budget > 0 && batch.index < batch.positions.size()) {
+				BlockPos pos = batch.positions.get(batch.index++);
+				budget--;
+				if (!level.isLoaded(pos)) {
+					continue;
 				}
-				broken++;
+				BlockState state = level.getBlockState(pos);
+				if (state.isAir()) {
+					continue;
+				}
+				// 先清空容器/讲台/潜影盒等内容物，避免 setBlock 的 onRemove 掉落物品
+				if (state.hasBlockEntity()) {
+					Clearable.tryClear(level.getBlockEntity(pos));
+				}
+				if (level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) {
+					if ((batch.broken++ & 15) == 0) {
+						level.levelEvent(null, 2001, pos, Block.getId(state));
+					}
+				}
+			}
+			if (batch.index >= batch.positions.size()) {
+				DESTRUCTION_QUEUE.pollFirst();
 			}
 		}
 	}
@@ -529,6 +630,18 @@ public class PowerSwordItem extends SwordItem {
 					SoundSource.HOSTILE, 1.0f, 0.9f);
 			level.playSound(null, x, y, z, SoundEvents.BEACON_ACTIVATE,
 					SoundSource.PLAYERS, 1.0f, 0.7f);
+		}
+	}
+
+	private static final class DestructionBatch {
+		private final ServerLevel level;
+		private final List<BlockPos> positions;
+		private int index;
+		private int broken;
+
+		private DestructionBatch(ServerLevel level, List<BlockPos> positions) {
+			this.level = level;
+			this.positions = positions;
 		}
 	}
 }

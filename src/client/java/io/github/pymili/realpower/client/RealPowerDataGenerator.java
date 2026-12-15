@@ -1,5 +1,6 @@
 package io.github.pymili.realpower.client;
 
+import io.github.pymili.realpower.client.datagen.RealPowerItemTagProvider;
 import io.github.pymili.realpower.client.datagen.RealPowerLanguageProvider;
 import io.github.pymili.realpower.client.datagen.RealPowerModelProvider;
 import io.github.pymili.realpower.client.datagen.RealPowerRecipeProvider;
@@ -16,5 +17,6 @@ public class RealPowerDataGenerator implements DataGeneratorEntrypoint {
 		pack.addProvider(RealPowerLanguageProvider::new);
 		pack.addProvider((output, registries) -> new RealPowerLanguageProvider(output, "zh_cn", registries));
 		pack.addProvider(RealPowerRecipeProvider::new);
+		pack.addProvider(RealPowerItemTagProvider::new);
 	}
 }

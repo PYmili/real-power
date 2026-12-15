@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前只搭好了基础设施骨架，尚未实现具体玩法。
+Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（蓄力、扣血、范围伤害、地形破坏、粒子音效、落雷、客户端屏幕震动）。
 
 - Minecraft `1.21.4`，Fabric Loader `0.20.1`，Fabric API `0.119.4+1.21.4`，Java 21（CI 使用 JDK 25 构建）
 - 映射：Mojang 官方映射（`loom.officialMojangMappings()`），因此源码使用 Mojang 命名（如 `ResourceLocation`、`MinecraftServer`）
@@ -30,12 +30,15 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
 
 - `src/main/java/...`（客户端与服务端共用）
   - `RealPower`：`ModInitializer` 入口，持有 `MOD_ID`、`LOGGER`，提供 `RealPower.id(String)` 生成 `real-power` 命名空间的 `ResourceLocation`，并在 `onInitialize` 调用各注册模块的 `initialize()`
-  - `registry/ModItems`、`registry/ModBlocks`、`registry/ModItemGroups`：注册骨架。`ModItems.register(name, factory)` 用 `Item.Properties.setId` 注册（1.21.4 必需）；`ModBlocks.register` / `registerWithItem` 注册方块及方块物品；`ModItemGroups` 用于把物品加入原版/自定义物品栏。新增内容写在各自的 `initialize()` 中
+  - `registry/ModItems`、`registry/ModBlocks`、`registry/ModItemGroups`：注册入口。`ModItems.register(name, factory)` 用 `Item.Properties.setId` 注册（1.21.4 必需）；`ModBlocks.register` / `registerWithItem` 注册方块及方块物品；`ModItemGroups` 用于把物品加入原版/自定义物品栏。新增内容写在各自的 `initialize()` 中
+  - `item/PowerSwordItem`：力量之剑核心逻辑（蓄力阶段、扣血、减速修饰符、范围伤害/击退/点燃、落雷、地形破坏、粒子音效、发送震动包）
+  - `network/PowerSwordShakePayload`：S2C 自定义负载（震动等级 + 时长），在 `RealPower.onInitialize` 注册 payload type
   - `mixin/ExampleMixin`：示例 mixin，挂在 `MinecraftServer.loadLevel`
 - `src/client/java/...`（仅客户端）
   - `RealPowerClient`：`ClientModInitializer` 入口（渲染等客户端逻辑）
   - `RealPowerDataGenerator`：`DataGeneratorEntrypoint`，`fabricApi.configureDataGeneration` 在 `build.gradle` 中启用（`client = true`, `modId = "real-power"`），默认输出到 `src/main/generated` 并自动加入资源；已注册模型、en_us/zh_cn 语言、配方 Provider
   - `client/datagen/RealPowerModelProvider`、`RealPowerLanguageProvider`、`RealPowerRecipeProvider`：数据生成 Provider 骨架
+  - `client/shake/ClientShakeState` + `client/mixin/CameraShakeMixin`：接收震动负载并在 `Camera.setup` 末尾叠加相机旋转偏移
   - `client/mixin/ExampleClientMixin`：示例客户端 mixin
 
 ### 1.21.4 API 注意点

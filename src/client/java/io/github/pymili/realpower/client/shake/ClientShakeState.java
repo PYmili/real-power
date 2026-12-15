@@ -18,9 +18,12 @@ public final class ClientShakeState {
 			reset();
 			return;
 		}
+		newLevel = Math.max(1, Math.min(4, newLevel));
+		durationTicks = Math.min(durationTicks, 100);
 		level = newLevel;
 		totalTicks = durationTicks;
-		remainingTicks = durationTicks;
+		// 补偿同一帧末尾 END_CLIENT_TICK 的首次递减，保证实际渲染 durationTicks 帧
+		remainingTicks = durationTicks + 1;
 	}
 
 	public static void tick() {
