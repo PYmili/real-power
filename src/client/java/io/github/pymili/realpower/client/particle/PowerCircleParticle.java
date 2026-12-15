@@ -16,7 +16,7 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float NORMAL_OFFSET = 0.02f;
 	private static final int LIFETIME_TICKS = 16;
 	private static final float MIN_SCALE = 0.05f;
-	private static final float MAX_SCALE = 64.0f;
+	private static final float MAX_SCALE = 20.0f;
 	private static final float HORIZONTAL_NORMAL_THRESHOLD = 0.99f;
 	private static final float ROTATION_SPEED = 0.08f;
 	private static final float EPSILON_SQ = 1.0e-8f;
@@ -100,14 +100,25 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		float vy;
 		float vz;
 		if (Math.abs(this.normalY) > HORIZONTAL_NORMAL_THRESHOLD) {
-			// 水平地面法阵：保持与旧实现完全一致的朝向（U=+X，V=-Z）
-			ux = 1.0f;
-			uy = 0.0f;
-			uz = 0.0f;
-			// V = normalize(N × U) = normalize((0, N.z, -N.y))
-			vx = 0.0f;
-			vy = this.normalZ;
-			vz = -this.normalY;
+			// 水平地面法阵：对 X 轴做 Gram-Schmidt 正交化，精确 (0,±1,0) 时退化为 U=+X、V=-Z
+			float tx = 1.0f - this.normalX * this.normalX;
+			float ty = -this.normalX * this.normalY;
+			float tz = -this.normalX * this.normalZ;
+			float tLenSq = tx * tx + ty * ty + tz * tz;
+			if (tLenSq < EPSILON_SQ) {
+				ux = 1.0f;
+				uy = 0.0f;
+				uz = 0.0f;
+			} else {
+				float invLen = 1.0f / (float) Math.sqrt(tLenSq);
+				ux = tx * invLen;
+				uy = ty * invLen;
+				uz = tz * invLen;
+			}
+			// V = N × U
+			vx = this.normalY * uz - this.normalZ * uy;
+			vy = this.normalZ * ux - this.normalX * uz;
+			vz = this.normalX * uy - this.normalY * ux;
 			float lenSq = vx * vx + vy * vy + vz * vz;
 			if (lenSq < EPSILON_SQ) {
 				vx = 0.0f;

@@ -33,10 +33,12 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -49,6 +51,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -78,6 +81,7 @@ public class PowerSwordItem extends SwordItem {
 	private static final int CHARGE_CIRCLE_INTERVAL = 4;
 
 	private static final int MAX_LIGHTNING_BOLTS = 8;
+	private static final int MAX_WIND_TARGETS = 128;
 	private static final int BLOCKS_PER_TICK = 400;
 
 	private static final ResourceLocation CHARGE_SLOW_ID = RealPower.id("power_sword_charge_slow");
@@ -159,7 +163,7 @@ public class PowerSwordItem extends SwordItem {
 		}
 		removeChargeSlow(player);
 		CHARGE_SOURCE_SLOT.remove(player.getUUID());
-		if (!player.isAlive()) {
+		if (!player.isAlive() || player.isSpectator()) {
 			return false;
 		}
 
@@ -171,6 +175,9 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static boolean performRelease(ServerPlayer player, ItemStack stack, int chargedTicks) {
+		if (!player.isAlive() || player.isSpectator()) {
+			return false;
+		}
 		ServerLevel serverLevel = player.serverLevel();
 		int level = levelFor(chargedTicks);
 		if (level <= 0) {
@@ -229,7 +236,7 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static void tickCharge(ServerPlayer player) {
-		if (!player.isAlive()) {
+		if (!player.isAlive() || player.isSpectator()) {
 			removeChargeSlow(player);
 			CHARGE_SOURCE_SLOT.remove(player.getUUID());
 			if (player.isUsingItem()) {
@@ -265,8 +272,9 @@ public class PowerSwordItem extends SwordItem {
 		int tier = tierFor(chargeLevel);
 
 		ServerLevel level = player.serverLevel();
-		if (ticks > 0) {
-			applyWindField(level, player, tier);
+		// 风场仅在有效蓄力（>=1 秒）且处于 5 秒蓄力窗口内生效，每 2 tick 处理一次
+		if (ticks > 0 && ticks <= MAX_CHARGE_TICKS && chargeLevel >= 1 && (ticks & 1) == 0) {
+			applyWindField(level, player, tier, ticks);
 		}
 
 		if (!player.isCreative() && ticks > 0 && ticks <= MAX_CHARGE_TICKS && ticks % HEALTH_DRAIN_INTERVAL == 0) {
@@ -368,47 +376,57 @@ public class PowerSwordItem extends SwordItem {
 			forwardZ /= horizontalLen;
 		}
 		double x = player.getX() + forwardX * 1.5;
-		double y = player.getY() + 1.0;
 		double z = player.getZ() + forwardZ * 1.5;
 		float scale = (float) widthFor(chargeLevel);
+		// 抬高圆心使法阵最低点贴近地面，避免高蓄力时穿入地面；法线朝向玩家避免背面镜像
+		double y = player.getY() + Math.max(1.0, scale * 1.05 + 0.15);
 		level.sendParticles(
-				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, (float) forwardX, 0.0f, (float) forwardZ),
+				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, (float) -forwardX, 0.0f, (float) -forwardZ),
 				x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 	}
 
-	private static void applyWindField(ServerLevel level, ServerPlayer player, int tier) {
+	private static void applyWindField(ServerLevel level, ServerPlayer player, int tier, int ticks) {
 		double radius = 5.0 * (4.5 + 0.5 * tier);
 		double radiusSq = radius * radius;
-		double baseStrength = 0.10 + 0.04 * tier;
+		// 每 2 tick 施加一次，强度做补偿
+		double baseStrength = (0.10 + 0.04 * tier) * 1.5;
 		double maxHorizontal = 1.4 + 0.1 * tier;
+		double verticalPush = 0.045;
 		Vec3 playerPos = player.position();
 		double yaw = Math.toRadians(player.getYRot());
 		Vec3 yawDirection = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
-		int affected = 0;
 
-		for (LivingEntity target : level.getEntitiesOfClass(
-				LivingEntity.class,
+		// 使用带 limit 的查询提前中止，避免大范围/密集实体场景扫描全部实体
+		List<LivingEntity> candidates = new ArrayList<>();
+		level.getEntities(
+				EntityTypeTest.<Entity, LivingEntity>forClass(LivingEntity.class),
 				player.getBoundingBox().inflate(radius),
-				candidate -> isValidWindTarget(player, candidate)
-		)) {
+				candidate -> isValidWindTarget(level, player, candidate)
+						&& candidate.distanceToSqr(player) <= radiusSq,
+				candidates,
+				MAX_WIND_TARGETS
+		);
+
+		boolean refreshFreeze = ticks % 8 == 0;
+		boolean refreshSlow = ticks % 20 == 0;
+
+		for (LivingEntity target : candidates) {
+			if (!target.isAlive() || target.isRemoved()) {
+				continue;
+			}
+			// 冻结/缓慢按低频刷新，减少每 tick 状态同步与属性重算
+			if (refreshFreeze && target.canFreeze()) {
+				target.setTicksFrozen(target.getTicksRequiredToFreeze());
+			}
+			if (refreshSlow) {
+				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 2, false, false, true));
+			}
+
 			Vec3 targetPos = target.position();
 			double dx = targetPos.x - playerPos.x;
 			double dy = targetPos.y - playerPos.y;
 			double dz = targetPos.z - playerPos.z;
 			double distSq = dx * dx + dy * dy + dz * dz;
-			if (distSq > radiusSq) {
-				continue;
-			}
-			if (affected >= 128) {
-				break;
-			}
-			affected++;
-			// 冻结与缓慢对所有有效目标生效（含高击退抗性目标）
-			if (target.canFreeze()) {
-				target.setTicksFrozen(target.getTicksRequiredToFreeze());
-			}
-			target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 2, false, false, true));
-
 			double dist = Math.sqrt(distSq);
 			double strength = baseStrength * (1.0 - 0.5 * (dist / radius));
 			double resistance = Mth.clamp(
@@ -438,23 +456,35 @@ public class PowerSwordItem extends SwordItem {
 				hx *= scale;
 				hz *= scale;
 			}
-			double vy = Math.min(0.8, current.y + 0.03);
+			double vy = Math.min(0.8, current.y + verticalPush);
 
 			target.setDeltaMovement(hx, vy, hz);
 			target.hurtMarked = true;
 		}
 	}
 
-	private static boolean isValidWindTarget(ServerPlayer player, LivingEntity target) {
+	private static boolean isValidWindTarget(ServerLevel level, ServerPlayer player, LivingEntity target) {
 		if (target == player || target.isRemoved() || !target.isAlive()) {
 			return false;
 		}
-		if (target instanceof Player p && p.isSpectator()) {
+		if (target instanceof ArmorStand) {
 			return false;
 		}
-		// 避免施放者自己的坐骑/载具被推进
-		if (player.getVehicle() == target) {
+		// 不推动玩家自己或他人的坐骑/载具，也不影响乘客
+		if (player.getVehicle() == target || target.isPassenger() || target.getVehicle() != null) {
 			return false;
+		}
+		if (target.getControllingPassenger() instanceof Player) {
+			return false;
+		}
+		if (target instanceof Player other) {
+			if (other.isSpectator() || other.isCreative()) {
+				return false;
+			}
+			// 关闭 PvP 时不对其他玩家施加风场控制
+			if (!level.getServer().isPvpAllowed()) {
+				return false;
+			}
 		}
 		return true;
 	}
@@ -813,7 +843,7 @@ public class PowerSwordItem extends SwordItem {
 			Vec3 p = origin.add(direction.scale(t));
 			level.sendParticles(
 					new PowerCircleParticleOptions(color, (float) width,
-							(float) direction.x, (float) direction.y, (float) direction.z),
+							(float) -direction.x, (float) -direction.y, (float) -direction.z),
 					p.x, p.y, p.z, 1, 0.0, 0.0, 0.0, 0.0);
 
 			for (int j = 0; j < ringPoints; j++) {

@@ -15,7 +15,7 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 		if (!Float.isFinite(scale)) {
 			scale = 1.0f;
 		}
-		scale = Math.max(0.05f, Math.min(64.0f, scale));
+		scale = Math.max(0.05f, Math.min(20.0f, scale));
 		if (!Float.isFinite(normalX) || !Float.isFinite(normalY) || !Float.isFinite(normalZ)) {
 			normalX = 0.0f;
 			normalY = 1.0f;
