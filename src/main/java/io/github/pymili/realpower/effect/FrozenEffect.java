@@ -1,6 +1,7 @@
 package io.github.pymili.realpower.effect;
 
 import io.github.pymili.realpower.RealPower;
+import io.github.pymili.realpower.registry.ModEffects;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -24,11 +25,20 @@ public class FrozenEffect extends MobEffect {
 	@Override
 	public boolean applyEffectTick(ServerLevel level, LivingEntity entity, int amplifier) {
 		if (entity.hasEffect(MobEffects.JUMP)) {
-			entity.removeEffect(MobEffects.JUMP);
+			// 延迟到服务器任务队列再移除，避免在 tickEffects 遍历 activeEffects 时修改集合触发 CME
+			level.getServer().execute(() -> {
+				if (entity.hasEffect(ModEffects.FROZEN)) {
+					entity.removeEffect(MobEffects.JUMP);
+				}
+			});
 		}
 
-		if (entity.canFreeze() && entity.getTicksFrozen() < entity.getTicksRequiredToFreeze()) {
-			entity.setTicksFrozen(entity.getTicksRequiredToFreeze() + 20);
+		if (entity.canFreeze()) {
+			// 保持在完全冻结阈值以下，避免触发原版无归属冻结伤害；视觉仍接近完全冻结
+			int safeFrozen = Math.max(1, entity.getTicksRequiredToFreeze() - 1);
+			if (entity.getTicksFrozen() < safeFrozen) {
+				entity.setTicksFrozen(safeFrozen);
+			}
 		}
 
 		return true;

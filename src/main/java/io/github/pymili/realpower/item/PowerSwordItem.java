@@ -395,14 +395,16 @@ public class PowerSwordItem extends SwordItem {
 		double minZ = border.getMinZ();
 		double maxZ = border.getMaxZ();
 		double minY = serverLevel.getMinY();
-		double maxY = serverLevel.getMaxY();
+		// getMaxY() 返回最高方块坐标（含端点），可站立高度上界按 +1 处理
+		double maxY = serverLevel.getMaxY() + 1.0;
 		if (origin.x < minX || origin.x > maxX
 				|| origin.z < minZ || origin.z > maxZ
-				|| origin.y < minY || origin.y > maxY) {
+				|| origin.y < minY - 1.0 || origin.y > maxY + 1.0) {
 			return 0.0;
 		}
+		double clampedY = Math.max(minY, Math.min(maxY, origin.y));
 		double tx = axisExitDistance(origin.x, direction.x, minX, maxX);
-		double ty = axisExitDistance(origin.y, direction.y, minY, maxY);
+		double ty = axisExitDistance(clampedY, direction.y, minY, maxY);
 		double tz = axisExitDistance(origin.z, direction.z, minZ, maxZ);
 		double result = Math.min(tx, Math.min(ty, tz));
 		if (!Double.isFinite(result)) {
@@ -481,8 +483,8 @@ public class PowerSwordItem extends SwordItem {
 		double z = player.getZ() + forwardZ * 1.5;
 		float scale = (float) Math.min(rawWidthFor(chargeLevel), MAX_VISUAL_SCALE);
 		int color = colorFor(chargeLevel);
-		// 抬高圆心使法阵最低点贴近地面，避免高蓄力时穿入地面；法线朝向玩家避免背面镜像
-		double y = player.getY() + Math.max(1.0, scale * 1.05 + 0.15);
+		// 抬高圆心使法阵最低点贴近地面（含 pulse 外扩最大可见半径约 1.13*scale）；法线朝向玩家避免背面镜像
+		double y = player.getY() + Math.max(1.0, scale * 1.14 + 0.15);
 		Vec3 playerPos = player.position();
 		ShockwaveManager.sendParticleNear(level, playerPos, CHARGE_PARTICLE_VIEW_RADIUS,
 				new PowerCircleParticleOptions(color, scale, (float) -forwardX, 0.0f, (float) -forwardZ,

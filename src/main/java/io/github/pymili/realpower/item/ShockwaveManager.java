@@ -48,6 +48,9 @@ public final class ShockwaveManager {
 	private static final int MAX_LIGHTNING_STRIKES = 8;
 	private static final int BLOCKS_PER_TICK = 400;
 	private static final int CHECKS_PER_TICK = 4000;
+	private static final int MAX_CARVERS = 8;
+	private static final int FAIR_SLICE_BLOCKS = 32;
+	private static final int FAIR_SLICE_CHECKS = 256;
 	private static final double PARTICLE_VIEW_RADIUS = 64.0;
 	private static final double MAX_VISUAL_SCALE = PowerSwordItem.MAX_VISUAL_SCALE;
 
@@ -59,25 +62,51 @@ public final class ShockwaveManager {
 
 	public static void start(ServerLevel level, ServerPlayer caster, Vec3 origin, Vec3 direction,
 			double length, double width, long chargeLevel, int tier, int color, float damage, boolean fullCharge) {
-		if (!Double.isFinite(length) || !Double.isFinite(width) || length <= 0.0 || width <= 0.0) {
+		if (!Double.isFinite(length) || !Double.isFinite(width) || length <= 0.0 || width <= 0.0
+				|| !isFinite(origin)) {
 			return;
 		}
-		Vec3 dir;
-		if (direction.lengthSqr() < 1.0E-6) {
-			dir = new Vec3(0.0, 0.0, 1.0);
-		} else {
-			dir = direction.normalize();
-		}
-		if (!Double.isFinite(dir.x) || !Double.isFinite(dir.y) || !Double.isFinite(dir.z)) {
+		Vec3 dir = safeNormalize(direction);
+		if (dir == null) {
 			return;
 		}
+		int safeTier = Math.min(4, Math.max(0, tier));
+		color &= 0xFFFFFF;
 		int durationTicks = (int) Math.max(4.0, Math.min(40.0, Math.ceil(length / 2.0)));
-		CarverJob carver = CarverJob.create(level, caster.blockPosition(), origin, dir, length, width);
-		Shockwave wave = new Shockwave(level, caster, origin, dir, length, width, chargeLevel, tier, color,
+		UUID ownerId = caster.getUUID();
+		// 同一玩家再次释放时替换其未完成的旧 carver，避免旧任务长期占用预算
+		CARVERS.removeIf(job -> job.ownerId.equals(ownerId));
+		while (CARVERS.size() >= MAX_CARVERS) {
+			CARVERS.remove(0);
+		}
+		CarverJob carver = CarverJob.create(level, ownerId, caster.blockPosition(), origin, dir, length, width);
+		Shockwave wave = new Shockwave(level, caster, origin, dir, length, width, chargeLevel, safeTier, color,
 				damage, fullCharge, durationTicks, carver);
 		WAVES.add(wave);
 		CARVERS.add(carver);
 		spawnStartVisuals(wave);
+	}
+
+	private static boolean isFinite(Vec3 vec) {
+		return Double.isFinite(vec.x) && Double.isFinite(vec.y) && Double.isFinite(vec.z);
+	}
+
+	private static Vec3 safeNormalize(Vec3 direction) {
+		if (!isFinite(direction)) {
+			return null;
+		}
+		double maxComponent = Math.max(Math.abs(direction.x), Math.max(Math.abs(direction.y), Math.abs(direction.z)));
+		if (!Double.isFinite(maxComponent) || maxComponent < 1.0E-6) {
+			return null;
+		}
+		double x = direction.x / maxComponent;
+		double y = direction.y / maxComponent;
+		double z = direction.z / maxComponent;
+		double length = Math.sqrt(x * x + y * y + z * z);
+		if (!(length > 0.0) || !Double.isFinite(length)) {
+			return null;
+		}
+		return new Vec3(x / length, y / length, z / length);
 	}
 
 	public static void tick(MinecraftServer server) {
@@ -99,14 +128,40 @@ public final class ShockwaveManager {
 				waveIterator.remove();
 			}
 		}
-		Iterator<CarverJob> carverIterator = CARVERS.iterator();
-		while (carverIterator.hasNext()) {
-			CarverJob job = carverIterator.next();
-			job.update(budget);
-			if (job.isDone()) {
-				carverIterator.remove();
+		tickCarvers(budget);
+	}
+
+	private static void tickCarvers(TickBudget budget) {
+		while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !CARVERS.isEmpty()) {
+			boolean progressed = false;
+			Iterator<CarverJob> iterator = CARVERS.iterator();
+			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0) {
+				CarverJob job = iterator.next();
+				if (job.isDone()) {
+					iterator.remove();
+					continue;
+				}
+				// 时间片轮转：每个 carver 每轮只获得有限配额，避免超长任务饿死其他玩家/维度的任务
+				int sliceChecks = Math.min(budget.checksLeft, FAIR_SLICE_CHECKS);
+				int sliceBlocks = Math.min(budget.blocksLeft, FAIR_SLICE_BLOCKS);
+				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks);
+				job.update(slice);
+				int checksUsed = sliceChecks - slice.checksLeft;
+				int blocksUsed = sliceBlocks - slice.blocksLeft;
+				budget.checksLeft -= checksUsed;
+				budget.blocksLeft -= blocksUsed;
+				if (checksUsed > 0 || blocksUsed > 0) {
+					progressed = true;
+				}
+				if (job.isDone()) {
+					iterator.remove();
+				}
+			}
+			if (!progressed) {
+				break;
 			}
 		}
+		CARVERS.removeIf(CarverJob::isDone);
 	}
 
 	public static void onPlayerDisconnect(UUID playerId) {
@@ -160,6 +215,7 @@ public final class ShockwaveManager {
 		Vec3 origin = wave.origin;
 		Vec3 direction = wave.direction;
 		WorldBorder border = level.getWorldBorder();
+		boolean pvpAllowed = level.getServer().isPvpAllowed();
 
 		// 先只读收集命中目标，遍历结束后再按距离顺序统一结算，避免遍历时结构性修改实体集合
 		List<PendingHit> targets = new ArrayList<>();
@@ -168,6 +224,10 @@ public final class ShockwaveManager {
 				continue;
 			}
 			if (!PowerSwordItem.isValidTarget(wave.caster, target)) {
+				continue;
+			}
+			// 关闭 PvP 时波前不影响其他玩家（与风场目标过滤一致）
+			if (target instanceof Player otherPlayer && !pvpAllowed) {
 				continue;
 			}
 			if (!border.isWithinBounds(target.blockPosition())) {
@@ -209,13 +269,37 @@ public final class ShockwaveManager {
 			if (target.isRemoved()) {
 				continue;
 			}
-			// 冰封：在伤害前施加，确保即使伤害未生效（如创造玩家）也不冻结创造/旁观
+			// 冰封：在伤害前施加，确保即使伤害未生效也不冻结创造/旁观
 			if (target.isAlive()
 					&& (!(target instanceof Player p) || (!p.isCreative() && !p.isSpectator()))) {
 				target.addEffect(new MobEffectInstance(ModEffects.FROZEN, 80, 0, false, true, true));
 			}
 			if (!target.isAlive()) {
 				continue;
+			}
+
+			if (wave.fullCharge) {
+				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
+				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
+				if (wave.lightningStrikes < MAX_LIGHTNING_STRIKES) {
+					// 在主伤害前结算落雷，避免普通生物被主伤害击杀后跳过落雷；纯视觉避免原版 AoE 误伤
+					LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
+					if (bolt != null) {
+						bolt.setVisualOnly(true);
+						bolt.setCause(wave.caster);
+						bolt.moveTo(target.getX(), target.getY(), target.getZ());
+						level.addFreshEntity(bolt);
+					}
+					target.invulnerableTime = 0;
+					boolean lightningHit = target.hurtServer(level, lightningSource, 5.0f);
+					if (lightningHit && target.isAlive()) {
+						target.igniteForTicks(160);
+					}
+					wave.lightningStrikes++;
+				}
+				if (!target.isAlive()) {
+					continue;
+				}
 			}
 
 			float halfDamage = wave.damage * 0.5f;
@@ -241,27 +325,6 @@ public final class ShockwaveManager {
 			target.push(horizontal.x * knockback, 0.35 + tier * 0.05, horizontal.z * knockback);
 			target.hurtMarked = true;
 			target.igniteForTicks(PowerSwordItem.STAGE_FIRE_TICKS[tier]);
-
-			if (wave.fullCharge) {
-				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
-				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
-				if (wave.lightningStrikes < MAX_LIGHTNING_STRIKES) {
-					// 使用纯视觉落雷，避免原版无过滤 3 格 AoE 误伤友方与引燃方块
-					LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
-					if (bolt != null) {
-						bolt.setVisualOnly(true);
-						bolt.setCause(wave.caster);
-						bolt.moveTo(target.getX(), target.getY(), target.getZ());
-						level.addFreshEntity(bolt);
-					}
-					target.invulnerableTime = 0;
-					boolean hit = target.hurtServer(level, lightningSource, 5.0f);
-					if (hit && target.isAlive()) {
-						target.igniteForTicks(160);
-					}
-					wave.lightningStrikes++;
-				}
-			}
 		}
 	}
 
@@ -374,24 +437,19 @@ public final class ShockwaveManager {
 					spread * 0.20, spread * 0.20, spread * 0.20, 0.06);
 		}
 
-		// 单 tick 步长过大时，在扫过的线段上补充轻量轨迹标记，远端也可看到波前经过
+		// 单 tick 步长过大时，在扫过线段中点补充 1 个轻量轨迹标记，限制并发 quad 数量
 		double step = currentDistance - previousDistance;
 		if (step > 8.0) {
-			for (int i = 1; i <= 3; i++) {
-				double t = previousDistance + step * (i / 4.0);
-				if (t <= previousDistance || t >= currentDistance) {
-					continue;
-				}
-				Vec3 sample = wave.origin.add(direction.scale(t));
-				PowerCircleParticleOptions ring = new PowerCircleParticleOptions(color, scale,
-						(float) -direction.x, (float) -direction.y, (float) -direction.z,
-						PowerCircleParticleOptions.STYLE_RING);
-				sendParticleNear(wave.level, sample, PARTICLE_VIEW_RADIUS, ring,
-						sample.x, sample.y, sample.z, 1, 0.0, 0.0, 0.0, 0.0);
-				sendParticleNear(wave.level, sample, PARTICLE_VIEW_RADIUS, dust,
-						sample.x, sample.y, sample.z, 2 + tier / 2,
-						spread * 0.12, spread * 0.12, spread * 0.12, 0.02);
-			}
+			double t = previousDistance + step * 0.5;
+			Vec3 sample = wave.origin.add(direction.scale(t));
+			PowerCircleParticleOptions ring = new PowerCircleParticleOptions(color, scale,
+					(float) -direction.x, (float) -direction.y, (float) -direction.z,
+					PowerCircleParticleOptions.STYLE_RING);
+			sendParticleNear(wave.level, sample, PARTICLE_VIEW_RADIUS, ring,
+					sample.x, sample.y, sample.z, 1, 0.0, 0.0, 0.0, 0.0);
+			sendParticleNear(wave.level, sample, PARTICLE_VIEW_RADIUS, dust,
+					sample.x, sample.y, sample.z, 2 + tier / 2,
+					spread * 0.12, spread * 0.12, spread * 0.12, 0.02);
 		}
 	}
 
@@ -469,7 +527,7 @@ public final class ShockwaveManager {
 	private record PendingHit(LivingEntity target, double t) {
 	}
 
-	private record ChunkCandidate(int cx, int cz, double entryT) {
+	private record ChunkCandidate(int cx, int cz, double entryT, int minY, int maxY) {
 	}
 
 	private static final class ChunkCursor {
@@ -477,21 +535,25 @@ public final class ShockwaveManager {
 		private final int cz;
 		private final int baseX;
 		private final int baseZ;
+		private final int minY;
 		private final int maxY;
+		private final int yStep;
 		private int x;
 		private int y;
 		private int z;
 		private long loadedEpoch = Long.MIN_VALUE;
 		private boolean finished;
 
-		private ChunkCursor(int cx, int cz, int minY, int maxY) {
+		private ChunkCursor(int cx, int cz, int minY, int maxY, int yStep) {
 			this.cx = cx;
 			this.cz = cz;
 			this.baseX = cx << 4;
 			this.baseZ = cz << 4;
+			this.minY = minY;
 			this.maxY = maxY;
+			this.yStep = yStep;
 			this.x = baseX;
-			this.y = minY;
+			this.y = yStep < 0 ? maxY : minY;
 			this.z = baseZ;
 		}
 
@@ -502,8 +564,8 @@ public final class ShockwaveManager {
 				x++;
 				if (x > baseX + 15) {
 					x = baseX;
-					y++;
-					if (y > maxY) {
+					y += yStep;
+					if ((yStep > 0 && y > maxY) || (yStep < 0 && y < minY)) {
 						finished = true;
 					}
 				}
@@ -512,6 +574,7 @@ public final class ShockwaveManager {
 	}
 
 	private static final class CarverJob {
+		private final UUID ownerId;
 		private final ServerLevel level;
 		private final BlockPos feet;
 		private final Vec3 origin;
@@ -521,6 +584,7 @@ public final class ShockwaveManager {
 		private final double widthSq;
 		private final int minY;
 		private final int maxY;
+		private final int yStep;
 		private final List<ChunkCandidate> candidates;
 		private final Deque<ChunkCursor> activeChunks = new ArrayDeque<>();
 		private int nextCandidate;
@@ -528,8 +592,9 @@ public final class ShockwaveManager {
 		private int brokenCount;
 		private double frontDistance;
 
-		private CarverJob(ServerLevel level, BlockPos feet, Vec3 origin, Vec3 direction, double length,
-				double width, int minY, int maxY, List<ChunkCandidate> candidates) {
+		private CarverJob(UUID ownerId, ServerLevel level, BlockPos feet, Vec3 origin, Vec3 direction, double length,
+				double width, int minY, int maxY, int yStep, List<ChunkCandidate> candidates) {
+			this.ownerId = ownerId;
 			this.level = level;
 			this.feet = feet;
 			this.origin = origin;
@@ -539,11 +604,12 @@ public final class ShockwaveManager {
 			this.widthSq = width * width;
 			this.minY = minY;
 			this.maxY = maxY;
+			this.yStep = yStep;
 			this.candidates = candidates;
 		}
 
-		private static CarverJob create(ServerLevel level, BlockPos feetPos, Vec3 origin, Vec3 direction,
-				double length, double width) {
+		private static CarverJob create(ServerLevel level, UUID ownerId, BlockPos feetPos, Vec3 origin,
+				Vec3 direction, double length, double width) {
 			BlockPos feet = feetPos.immutable();
 			Vec3 end = origin.add(direction.scale(length));
 			double xzMargin = width + 2.0;
@@ -553,7 +619,8 @@ public final class ShockwaveManager {
 			double aabbMinZ = Math.min(origin.z, end.z) - xzMargin;
 			double aabbMaxZ = Math.max(origin.z, end.z) + xzMargin;
 			int minY = Math.max(level.getMinY(), floorToInt(Math.min(origin.y, end.y) - yMargin));
-			int maxY = Math.min(level.getMaxY() - 1, floorToInt(Math.max(origin.y, end.y) + yMargin));
+			int maxY = Math.min(level.getMaxY(), floorToInt(Math.max(origin.y, end.y) + yMargin));
+			int yStep = direction.y < -1.0E-6 ? -1 : 1;
 			List<ChunkCandidate> candidates = new ArrayList<>();
 			if (minY <= maxY) {
 				int minChunkX = floorToInt(aabbMinX / 16.0);
@@ -563,10 +630,13 @@ public final class ShockwaveManager {
 				Set<Long> seenChunks = new HashSet<>();
 				ServerChunkCache chunkCache = level.getChunkSource();
 				int viewDistance = level.getServer().getPlayerList().getViewDistance();
-				double chunkMinY = minY;
-				double chunkMaxY = maxY + 1.0;
-				double distanceLimit = width + 12.0;
-				double distanceLimitSq = distanceLimit * distanceLimit;
+				double worldMinY = level.getMinY();
+				double worldMaxY = level.getMaxY() + 1.0;
+				// 圆柱在 X/Z 方向的最大半径偏移；垂直方向的最大偏移随射线方向收窄
+				double expandXZ = width + 1.0;
+				double verticalMargin = width
+						* Math.sqrt(Math.max(0.0, 1.0 - direction.y * direction.y)) + 1.0;
+				double[] tRange = new double[2];
 
 				for (ServerPlayer player : level.players()) {
 					BlockPos playerPos = player.blockPosition();
@@ -592,46 +662,27 @@ public final class ShockwaveManager {
 							if (chunkBoxMaxZ < aabbMinZ || chunkBoxMinZ > aabbMaxZ) {
 								continue;
 							}
-							// 用区块 AABB 8 角计算投影范围与到射线的近似垂直距离
-							double minT = Double.POSITIVE_INFINITY;
-							double maxT = Double.NEGATIVE_INFINITY;
-							double minPerpSq = Double.POSITIVE_INFINITY;
-							for (int xi = 0; xi < 2; xi++) {
-								double x = xi == 0 ? chunkBoxMinX : chunkBoxMaxX;
-								for (int yi = 0; yi < 2; yi++) {
-									double y = yi == 0 ? chunkMinY : chunkMaxY;
-									for (int zi = 0; zi < 2; zi++) {
-										double z = zi == 0 ? chunkBoxMinZ : chunkBoxMaxZ;
-										double dx = x - origin.x;
-										double dy = y - origin.y;
-										double dz = z - origin.z;
-										double t = dx * direction.x + dy * direction.y + dz * direction.z;
-										if (t < minT) {
-											minT = t;
-										}
-										if (t > maxT) {
-											maxT = t;
-										}
-										double rx = dx - direction.x * t;
-										double ry = dy - direction.y * t;
-										double rz = dz - direction.z * t;
-										double perpSq = rx * rx + ry * ry + rz * rz;
-										if (perpSq < minPerpSq) {
-											minPerpSq = perpSq;
-										}
-									}
-								}
-							}
-							if (maxT < 0.0 || minT > length) {
+							// 对 X/Z 外扩后的区块盒做精确射线 slab 相交（保守包含圆柱内的区块，不漏块）
+							if (!rayBoxRange(origin, direction,
+									chunkBoxMinX - expandXZ, worldMinY, chunkBoxMinZ - expandXZ,
+									chunkBoxMaxX + expandXZ, worldMaxY, chunkBoxMaxZ + expandXZ,
+									length, tRange)) {
 								continue;
 							}
-							if (minPerpSq > distanceLimitSq) {
+							double entryT = Math.max(0.0, tRange[0]);
+							double yA = origin.y + direction.y * tRange[0];
+							double yB = origin.y + direction.y * tRange[1];
+							int candidateMinY = Math.max(minY,
+									floorToInt(Math.min(yA, yB) - verticalMargin));
+							int candidateMaxY = Math.min(maxY,
+									floorToInt(Math.max(yA, yB) + verticalMargin));
+							if (candidateMinY > candidateMaxY) {
 								continue;
 							}
 							if (chunkCache.getChunkNow(cx, cz) == null) {
 								continue;
 							}
-							candidates.add(new ChunkCandidate(cx, cz, Math.max(0.0, minT)));
+							candidates.add(new ChunkCandidate(cx, cz, entryT, candidateMinY, candidateMaxY));
 						}
 					}
 				}
@@ -639,7 +690,7 @@ public final class ShockwaveManager {
 						.thenComparingInt(ChunkCandidate::cx)
 						.thenComparingInt(ChunkCandidate::cz));
 			}
-			return new CarverJob(level, feet, origin, direction, length, width, minY, maxY, candidates);
+			return new CarverJob(ownerId, level, feet, origin, direction, length, width, minY, maxY, yStep, candidates);
 		}
 
 		private void update(TickBudget budget) {
@@ -671,7 +722,8 @@ public final class ShockwaveManager {
 					while (nextCandidate < candidates.size()
 							&& candidates.get(nextCandidate).entryT <= frontDistance) {
 						ChunkCandidate candidate = candidates.get(nextCandidate++);
-						activeChunks.addLast(new ChunkCursor(candidate.cx, candidate.cz, minY, maxY));
+						activeChunks.addLast(new ChunkCursor(
+								candidate.cx, candidate.cz, candidate.minY, candidate.maxY, yStep));
 					}
 					if (activeChunks.isEmpty()) {
 						return;
@@ -741,8 +793,7 @@ public final class ShockwaveManager {
 				boolean broken = level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
 				if (broken) {
 					budget.blocksLeft--;
-					brokenCount++;
-					if (brokenCount % 16 == 0) {
+					if ((brokenCount++ & 15) == 0) {
 						level.levelEvent(null, 2001, pos, Block.getId(state));
 					}
 				}
@@ -756,6 +807,61 @@ public final class ShockwaveManager {
 		private boolean isDone() {
 			return activeChunks.isEmpty() && nextCandidate >= candidates.size();
 		}
+	}
+
+	/**
+	 * 射线与轴对齐盒的 slab 相交；返回的 tRange[0]/tRange[1] 为进入/退出参数（已夹到 [0, maxDistance]）。
+	 */
+	private static boolean rayBoxRange(Vec3 origin, Vec3 direction,
+			double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+			double maxDistance, double[] tRange) {
+		double tMin = 0.0;
+		double tMax = maxDistance;
+		if (Math.abs(direction.x) < 1.0E-9) {
+			if (origin.x < minX || origin.x > maxX) {
+				return false;
+			}
+		} else {
+			double t1 = (minX - origin.x) / direction.x;
+			double t2 = (maxX - origin.x) / direction.x;
+			tMin = Math.max(tMin, Math.min(t1, t2));
+			tMax = Math.min(tMax, Math.max(t1, t2));
+			if (tMin > tMax) {
+				return false;
+			}
+		}
+		if (Math.abs(direction.y) < 1.0E-9) {
+			if (origin.y < minY || origin.y > maxY) {
+				return false;
+			}
+		} else {
+			double t1 = (minY - origin.y) / direction.y;
+			double t2 = (maxY - origin.y) / direction.y;
+			tMin = Math.max(tMin, Math.min(t1, t2));
+			tMax = Math.min(tMax, Math.max(t1, t2));
+			if (tMin > tMax) {
+				return false;
+			}
+		}
+		if (Math.abs(direction.z) < 1.0E-9) {
+			if (origin.z < minZ || origin.z > maxZ) {
+				return false;
+			}
+		} else {
+			double t1 = (minZ - origin.z) / direction.z;
+			double t2 = (maxZ - origin.z) / direction.z;
+			tMin = Math.max(tMin, Math.min(t1, t2));
+			tMax = Math.min(tMax, Math.max(t1, t2));
+			if (tMin > tMax) {
+				return false;
+			}
+		}
+		if (tMin > tMax) {
+			return false;
+		}
+		tRange[0] = tMin;
+		tRange[1] = tMax;
+		return true;
 	}
 
 	private static int floorToInt(double value) {
