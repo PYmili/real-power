@@ -499,8 +499,8 @@ def paint_pommel_face(img: Image.Image) -> None:
             ax = abs(xm)
             color = None
 
-            if -1.3 <= xm <= 1.3 and -16.0 <= ym <= -15.5:  # cap
-                ny = (ym + 16.0) / 0.5
+            if -1.3 <= xm <= 1.3 and -16.0 <= ym <= -15.3:  # cap
+                ny = (ym + 16.0) / 0.7
                 color = gradient([(0.0, (48, 32, 16)), (0.45, GOLD_DARK), (0.8, GOLD_MID), (1.0, GOLD_LIGHT)], ny)
                 if ax > 1.19 or ym < -15.93:
                     color = mix(color, (24, 15, 12), 0.7)
@@ -828,9 +828,9 @@ def build_boxes():
     )
 
     # raised energy core spine (starts inside the guard so there is no dark gap)
-    boxes.append(box("core_base", (-0.8, 3.0, -0.95), (0.8, 24.0, 0.95), core_faces()))
-    boxes.append(box("core_mid", (-0.65, 24.0, -0.84), (0.65, 28.2, 0.84), core_faces()))
-    boxes.append(box("core_upper", (-0.45, 28.2, -0.72), (0.45, 30.9, 0.72), core_faces()))
+    boxes.append(box("core_base", (-0.8, 3.0, -0.95), (0.8, 24.03, 0.95), core_faces()))
+    boxes.append(box("core_mid", (-0.65, 23.98, -0.84), (0.65, 28.23, 0.84), core_faces()))
+    boxes.append(box("core_upper", (-0.45, 28.18, -0.72), (0.45, 30.9, 0.72), core_faces()))
     boxes.append(box("core_clasp_low", (-1.02, 8.2, -1.1), (1.02, 8.9, 1.1), uniform(GOLD)))
     boxes.append(box("core_clasp_high", (-1.02, 18.0, -1.1), (1.02, 18.7, 1.1), uniform(GOLD)))
 
@@ -847,7 +847,7 @@ def build_boxes():
     boxes.append(box("guard_gem", (-0.95, 0.45, -1.55), (0.95, 2.35, 1.55), uniform(GEM)))
 
     # grip with three slim gold rings
-    boxes.append(box("grip", (-1.0, -12.4, -0.82), (1.0, -2.2, 0.82), {
+    boxes.append(box("grip", (-1.0, -12.55, -0.82), (1.0, -2.05, 0.82), {
         "south": GRIP, "north": GRIP, "east": GRIP, "west": GRIP, "up": LEATHER, "down": LEATHER,
     }))
     boxes.append(box("grip_ring_top", (-1.22, -4.25, -1.02), (1.22, -3.7, 1.02), uniform(GOLD)))
@@ -858,7 +858,7 @@ def build_boxes():
     boxes.append(box("pommel_neck", (-1.35, -13.6, -0.85), (1.35, -12.5, 0.85), uniform(DARK)))
     boxes.append(box("pommel_upper", (-1.95, -14.25, -0.95), (1.95, -13.55, 0.95), frame_faces(POMMEL_FACE)))
     boxes.append(box("pommel_body", (-2.3, -15.35, -1.08), (2.3, -14.1, 1.08), frame_faces(POMMEL_FACE)))
-    boxes.append(box("pommel_cap", (-1.3, -16.0, -0.65), (1.3, -15.5, 0.65), frame_faces(POMMEL_FACE)))
+    boxes.append(box("pommel_cap", (-1.3, -16.0, -0.65), (1.3, -15.3, 0.65), frame_faces(POMMEL_FACE)))
     boxes.append(box("pommel_gem", (-0.75, -15.25, -1.35), (0.75, -14.25, 1.35), uniform(GEM)))
 
     return boxes
@@ -948,13 +948,6 @@ def q_to_mat(q):
 
 def mat_vec(m, v):
     return tuple(m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] for i in range(3))
-
-
-def mat_mul(a, b):
-    return tuple(
-        tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3))
-        for i in range(3)
-    )
 
 
 def rot_z_matrix(deg: float):
