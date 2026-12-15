@@ -1,4 +1,7 @@
 {
+  "death.attack.power_sword_backlash": "%1$s 被【力量之剑的反噬】吞噬",
+  "death.attack.power_sword_backlash.item": "%1$s 被 %2$s 用 %3$s 引发的【力量之剑的反噬】吞噬",
+  "death.attack.power_sword_backlash.player": "%1$s 在试图逃离 %2$s 时被【力量之剑的反噬】吞噬",
   "effect.real-power.frozen": "冰封",
   "item.real-power.power_sword": "力量之剑",
   "tooltip.real-power.power_sword": "长按右键蓄力，以生命为代价释放毁灭之力"

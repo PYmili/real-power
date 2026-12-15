@@ -4,7 +4,14 @@
 	"compatibilityLevel": "JAVA_21",
 	"client": [
 		"CameraShakeMixin",
-		"ExampleClientMixin"
+		"ExampleClientMixin",
+		"HumanoidModelMixin",
+		"ItemInHandLayerMixin",
+		"ItemInHandRendererInvoker",
+		"ItemInHandRendererMixin",
+		"PlayerItemInHandLayerMixin",
+		"PlayerRendererMixin",
+		"PlayerRenderStateMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

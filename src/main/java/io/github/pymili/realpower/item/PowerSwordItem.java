@@ -3,6 +3,7 @@ package io.github.pymili.realpower.item;
 import io.github.pymili.realpower.RealPower;
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
 import io.github.pymili.realpower.particle.PowerCircleParticleOptions;
+import io.github.pymili.realpower.registry.ModDamageTypes;
 import io.github.pymili.realpower.registry.ModEffects;
 import io.github.pymili.realpower.registry.ModItems;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -54,19 +55,30 @@ import java.util.UUID;
 public class PowerSwordItem extends SwordItem {
 	public static final String TOOLTIP_KEY = "tooltip.real-power.power_sword";
 
+	// getUseDuration 的基准值；useOnRelease=true 时蓄力时间可无限增长，不再限制等级
 	private static final int MAX_CHARGE_TICKS = 100;
 	private static final int MIN_RELEASE_TICKS = 20;
-	// 仅作为 20..100 tick -> 1..400 级的指数增长速度参考，不再是等级上限
+	// 1..400 级对应长度/宽度/伤害/视觉进度的 progress 基准；400 级以上继续增长，无等级上限
 	private static final int MAX_CHARGE_LEVELS = 400;
 	private static final int COOLDOWN_TICKS = 60;
+
+	// 累计蓄力时间 T(n) = 20 + x + floor(x*(x-1)/400)，x = n-1：每级耗时随等级递增
+	private static final long LEVEL_CURVE_DENOMINATOR = 400L;
+
+	// 反噬：每 2 秒造成一次真实伤害，随蓄力进度指数增强（400 级 0.5 HP/次，800 级 1.0 HP/次）
+	private static final int BACKLASH_INTERVAL = 40;
+	private static final double BACKLASH_BASE_DAMAGE = 0.25;
+	private static final double BACKLASH_GROWTH_BASE = 2.0;
+
+	// 冲击波伤害：20 * 5^progress（400 级 = 100，800 级约 502），极端等级饱和为有限值
+	private static final double SHOCKWAVE_DAMAGE_BASE = 5.0;
+	private static final float MAX_SATURATED_DAMAGE = 1.0E30f;
 
 	// 视觉粒子 scale 上限（Options 同步为 64）
 	static final double MAX_VISUAL_SCALE = 64.0;
 	private static final double CHARGE_PARTICLE_VIEW_RADIUS = 64.0;
 	private static final double FACING_CIRCLE_DISTANCE = 1.5;
 
-	private static final int HEALTH_DRAIN_INTERVAL = 20;
-	private static final float HEALTH_DRAIN_AMOUNT = 2.0f;
 	private static final int PARTICLE_INTERVAL = 2;
 	private static final int CHARGE_SOUND_INTERVAL = 10;
 	private static final int WIND_SOUND_INTERVAL = 15;
@@ -114,7 +126,8 @@ public class PowerSwordItem extends SwordItem {
 
 	@Override
 	public ItemUseAnimation getUseAnimation(ItemStack stack) {
-		return ItemUseAnimation.BOW;
+		// 不使用 BOW 拉弓姿势：双手持剑姿态由客户端 mixin 接管
+		return ItemUseAnimation.NONE;
 	}
 
 	@Override
@@ -271,56 +284,88 @@ public class PowerSwordItem extends SwordItem {
 			spawnWindBoundaryCircle(level, player, tier);
 		}
 
-		if (!player.isCreative() && ticks > 0 && ticks % HEALTH_DRAIN_INTERVAL == 0) {
-			float health = player.getHealth();
-			if (health > 1.0f) {
-				player.setHealth(Math.max(1.0f, health - HEALTH_DRAIN_AMOUNT));
-			}
-		}
-
-		// 生存/冒险模式蓄力至 1 点生命时自动释放，避免扣血致死
-		if (!player.isCreative() && !player.isSpectator()
-				&& ticks >= MIN_RELEASE_TICKS && player.getHealth() <= 1.0f) {
-			ItemStack stack = player.getUseItem();
-			performRelease(player, stack, ticks);
-			removeChargeSlow(player);
-			CHARGE_SOURCE_SLOT.remove(player.getUUID());
-			player.stopUsingItem();
+		boolean survival = !player.isCreative() && !player.isSpectator();
+		// 生存/冒险模式蓄力至 1 点生命时立即自动释放。先检查一次，避免反噬脉冲前
+		// 已被外部伤害打到半格却在反噬 tick 被直接击杀；反噬存活后再检查一次。
+		if (survival && ticks >= MIN_RELEASE_TICKS && autoReleaseAtLowHealth(player, ticks)) {
 			return;
+		}
+		// 蓄力反噬：真实伤害事件（自定义伤害类型），每 2 秒随蓄力进度递增
+		if (survival && ticks >= MIN_RELEASE_TICKS && ticks % BACKLASH_INTERVAL == 0) {
+			applyBacklash(player, chargeLevel);
+			if (!player.isAlive()) {
+				removeChargeSlow(player);
+				CHARGE_SOURCE_SLOT.remove(player.getUUID());
+				if (player.isUsingItem()) {
+					player.stopUsingItem();
+				}
+				return;
+			}
+			if (autoReleaseAtLowHealth(player, ticks)) {
+				return;
+			}
 		}
 
 		if (ticks > 0 && ticks % CHARGE_CIRCLE_INTERVAL == 0) {
 			spawnChargeCircle(level, player, tier, chargeLevel);
 			spawnFacingChargeCircle(level, player, chargeLevel);
 		}
-		int particleInterval = ticks > MAX_CHARGE_TICKS ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
-		int soundInterval = ticks > MAX_CHARGE_TICKS ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
+		boolean overcharged = chargeLevel > MAX_CHARGE_LEVELS;
+		int particleInterval = overcharged ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
+		int soundInterval = overcharged ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
 		if (ticks % particleInterval == 0) {
 			spawnChargeParticles(level, player, ticks, tier, chargeLevel);
 		}
 		if (ticks > 0 && ticks % soundInterval == 0) {
-			playChargeSound(level, player, ticks, tier);
+			playChargeSound(level, player, tier, chargeLevel);
 		}
-		int windSoundInterval = ticks > MAX_CHARGE_TICKS ? WIND_SOUND_INTERVAL * 2 : WIND_SOUND_INTERVAL;
+		int windSoundInterval = overcharged ? WIND_SOUND_INTERVAL * 2 : WIND_SOUND_INTERVAL;
 		if (ticks > 0 && ticks % windSoundInterval == 0) {
-			playWindSound(level, player, ticks, tier);
+			playWindSound(level, player, tier, chargeLevel);
 		}
+	}
+
+	private static boolean autoReleaseAtLowHealth(ServerPlayer player, int ticks) {
+		if (player.getHealth() > 1.0f + 1.0E-4f) {
+			return false;
+		}
+		ItemStack stack = player.getUseItem();
+		performRelease(player, stack, ticks);
+		removeChargeSlow(player);
+		CHARGE_SOURCE_SLOT.remove(player.getUUID());
+		player.stopUsingItem();
+		return true;
+	}
+
+	/**
+	 * 到达指定蓄力等级的累计 tick：T(n) = 20 + x + floor(x*(x-1)/400)，x = n-1。
+	 * 每级所需时间随等级近似线性增长，高等级蓄力明显更久。
+	 */
+	static long chargeTicksForLevel(long level) {
+		if (level <= 1L) {
+			return MIN_RELEASE_TICKS;
+		}
+		long clampedLevel = Math.min(level, Integer.MAX_VALUE);
+		long x = clampedLevel - 1L;
+		// x <= 2_147_483_646，x*(x-1) 在 long 范围内安全
+		return (long) MIN_RELEASE_TICKS + x + (x * (x - 1L)) / LEVEL_CURVE_DENOMINATOR;
 	}
 
 	private static int levelFor(long chargeTicks) {
 		if (chargeTicks < MIN_RELEASE_TICKS) {
 			return 0;
 		}
-		long delta = chargeTicks - MIN_RELEASE_TICKS;
-		long growthSpan = MAX_CHARGE_TICKS - MIN_RELEASE_TICKS;
-		long levelSpan = MAX_CHARGE_LEVELS - 1L;
-		// 饱和到 Integer.MAX_VALUE，避免极大蓄力 tick 在乘法/取整时溢出
-		long saturationDelta = (long) (Integer.MAX_VALUE - 1) * growthSpan / levelSpan;
-		if (delta > saturationDelta) {
-			return Integer.MAX_VALUE;
+		long low = 1L;
+		long high = Integer.MAX_VALUE;
+		while (low < high) {
+			long mid = (low + high + 1L) >>> 1;
+			if (chargeTicksForLevel(mid) <= chargeTicks) {
+				low = mid;
+			} else {
+				high = mid - 1L;
+			}
 		}
-		long level = 1L + delta * levelSpan / growthSpan;
-		return (int) Math.min(Integer.MAX_VALUE, level);
+		return (int) low;
 	}
 
 	private static long stageFor(long level) {
@@ -352,7 +397,37 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static float damageFor(long level) {
-		return (float) (20.0 + 80.0 * ((double) Math.max(1L, level) - 1.0) / (double) (MAX_CHARGE_LEVELS - 1));
+		double progress = (double) (Math.max(1L, level) - 1L) / (double) (MAX_CHARGE_LEVELS - 1);
+		double raw = 20.0 * Math.pow(SHOCKWAVE_DAMAGE_BASE, progress);
+		return saturateDamage(raw);
+	}
+
+	private static float backlashDamageFor(long level) {
+		double progress = (double) (Math.max(1L, level) - 1L) / (double) (MAX_CHARGE_LEVELS - 1);
+		double raw = BACKLASH_BASE_DAMAGE * Math.pow(BACKLASH_GROWTH_BASE, progress);
+		return saturateDamage(raw);
+	}
+
+	private static float saturateDamage(double raw) {
+		if (!Double.isFinite(raw) || raw >= MAX_SATURATED_DAMAGE) {
+			return MAX_SATURATED_DAMAGE;
+		}
+		return raw <= 0.0 ? 0.0f : (float) raw;
+	}
+
+	private static void applyBacklash(ServerPlayer player, long chargeLevel) {
+		if (player.isCreative() || player.isSpectator() || !player.isAlive()) {
+			return;
+		}
+		float amount = backlashDamageFor(chargeLevel);
+		if (!(amount > 0.0f) || !Float.isFinite(amount)) {
+			return;
+		}
+		ServerLevel level = player.serverLevel();
+		// 清零无敌帧：保证反噬不被其它伤害的无敌帧吞掉，且不把 0.5s 无敌帧送给玩家
+		player.invulnerableTime = 0;
+		player.hurtServer(level, ModDamageTypes.powerSwordBacklash(level), amount);
+		player.invulnerableTime = 0;
 	}
 
 	private record BurstGeometry(double length, double width) {
@@ -584,7 +659,7 @@ public class PowerSwordItem extends SwordItem {
 	private static void spawnChargeParticles(ServerLevel level, ServerPlayer player, int ticks, int tier,
 			long chargeLevel) {
 		Vec3 pos = player.position();
-		double progress = Mth.clamp(ticks / (double) MAX_CHARGE_TICKS, 0.0, 1.0);
+		double progress = Mth.clamp(chargeProgressForGrowth(chargeLevel), 0.0, 1.0);
 		double orbitRadius = 2.1 - 1.2 * progress;
 		int color = colorFor(chargeLevel);
 		DustParticleOptions dust = new DustParticleOptions(color, 0.9f + tier * 0.25f);
@@ -675,8 +750,8 @@ public class PowerSwordItem extends SwordItem {
 		return (r << 16) | (g << 8) | b;
 	}
 
-	private static void playWindSound(ServerLevel level, ServerPlayer player, int ticks, int tier) {
-		float progress = Mth.clamp(ticks / (float) MAX_CHARGE_TICKS, 0.0f, 1.0f);
+	private static void playWindSound(ServerLevel level, ServerPlayer player, int tier, long chargeLevel) {
+		float progress = (float) Mth.clamp(chargeProgressForGrowth(chargeLevel), 0.0, 1.0);
 		float volume = 0.4f + tier * 0.12f;
 		float pitch = 0.75f + progress * 0.5f + tier * 0.04f;
 		level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -693,8 +768,8 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
-	private static void playChargeSound(ServerLevel level, ServerPlayer player, int ticks, int tier) {
-		float progress = Mth.clamp(ticks / (float) MAX_CHARGE_TICKS, 0.0f, 1.0f);
+	private static void playChargeSound(ServerLevel level, ServerPlayer player, int tier, long chargeLevel) {
+		float progress = (float) Mth.clamp(chargeProgressForGrowth(chargeLevel), 0.0, 1.0);
 		float pitch = 0.7f + progress * 0.7f + tier * 0.05f;
 		float volume = 0.5f + tier * 0.15f;
 		level.playSound(null, player.getX(), player.getY(), player.getZ(),

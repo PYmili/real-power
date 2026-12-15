@@ -1013,6 +1013,10 @@ def build_display(boxes):
     first_scale = 0.50
     third_rot = [0, -90, 55]
     first_rot = [0, -90, 25]
+    # Third-person JSON stays aligned to the vanilla single-hand hand anchor so
+    # non-player entities, offhand-busy fallbacks and the offhand slot stay correct.
+    # The client two-handed pose applies the two-hand grip delta at render time
+    # (see ItemInHandLayerMixin / POWER_SWORD_TWO_HAND_DELTA).
     third_right_eff = hand_translation(third_rot, (0.0, 4.0, 0.5), 0.85, third_scale)
     third_left_eff = hand_translation(third_rot, (0.0, 4.0, 0.5), 0.85, third_scale)
     first_right_eff = hand_translation(first_rot, (1.13, 3.2, 1.13), 0.68, first_scale)
