@@ -329,15 +329,18 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static float damageFor(int level) {
-		return 20.0f + 80.0f * ((level - 1) / 39.0f);
+		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
+		return 20.0f + 80.0f * ((clamped - 1) / 39.0f);
 	}
 
 	private static double lengthFor(int level) {
-		return 10.0 + 20.0 * ((level - 1) / 39.0);
+		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
+		return 10.0 + 20.0 * ((clamped - 1) / 39.0);
 	}
 
 	private static double widthFor(int level) {
-		return 1.5 + 2.0 * ((level - 1) / 39.0);
+		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
+		return 1.5 + 2.0 * ((clamped - 1) / 39.0);
 	}
 
 	private static void ensureChargeSlow(ServerPlayer player) {
