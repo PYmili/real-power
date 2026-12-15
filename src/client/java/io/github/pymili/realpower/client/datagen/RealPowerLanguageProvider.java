@@ -23,9 +23,11 @@ public class RealPowerLanguageProvider extends FabricLanguageProvider {
 		if ("zh_cn".equals(languageCode)) {
 			translationBuilder.add("item.real-power.power_sword", "力量之剑");
 			translationBuilder.add("tooltip.real-power.power_sword", "长按右键蓄力，以生命为代价释放毁灭之力");
+			translationBuilder.add("effect.real-power.frozen", "冰封");
 		} else {
 			translationBuilder.add("item.real-power.power_sword", "Power Sword");
 			translationBuilder.add("tooltip.real-power.power_sword", "Hold right-click to charge and unleash ruin at the cost of your life");
+			translationBuilder.add("effect.real-power.frozen", "Frozen");
 		}
 	}
 }
