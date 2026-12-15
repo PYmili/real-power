@@ -1,10 +1,15 @@
 package io.github.pymili.realpower.client.datagen;
 
+import io.github.pymili.realpower.registry.ModItems;
 import net.fabricmc.fabric.api.datagen.v1.FabricDataOutput;
 import net.fabricmc.fabric.api.datagen.v1.provider.FabricRecipeProvider;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.data.recipes.RecipeCategory;
 import net.minecraft.data.recipes.RecipeOutput;
 import net.minecraft.data.recipes.RecipeProvider;
+import net.minecraft.data.recipes.ShapedRecipeBuilder;
+import net.minecraft.world.item.Items;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -14,17 +19,32 @@ public class RealPowerRecipeProvider extends FabricRecipeProvider {
 	}
 
 	@Override
-	protected RecipeProvider createRecipeProvider(HolderLookup.Provider registryLookup, RecipeOutput exporter) {
-		return new EmptyRecipeProvider(registryLookup, exporter);
+	public String getName() {
+		return "RealPowerRecipeProvider";
 	}
 
-	private static final class EmptyRecipeProvider extends RecipeProvider {
-		EmptyRecipeProvider(HolderLookup.Provider registries, RecipeOutput output) {
+	@Override
+	protected RecipeProvider createRecipeProvider(HolderLookup.Provider registryLookup, RecipeOutput exporter) {
+		return new PowerSwordRecipeProvider(registryLookup, exporter);
+	}
+
+	private static final class PowerSwordRecipeProvider extends RecipeProvider {
+		PowerSwordRecipeProvider(HolderLookup.Provider registries, RecipeOutput output) {
 			super(registries, output);
 		}
 
 		@Override
 		public void buildRecipes() {
+			ShapedRecipeBuilder.shaped(registries.lookupOrThrow(Registries.ITEM), RecipeCategory.COMBAT, ModItems.POWER_SWORD)
+					.pattern("A A")
+					.pattern("BCB")
+					.pattern(" D ")
+					.define('A', Items.NETHERITE_INGOT)
+					.define('B', Items.BLAZE_ROD)
+					.define('C', Items.NETHERITE_SWORD)
+					.define('D', Items.NETHER_STAR)
+					.unlockedBy("has_nether_star", has(Items.NETHER_STAR))
+					.save(output);
 		}
 	}
 }

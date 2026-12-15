@@ -1,6 +1,7 @@
 package io.github.pymili.realpower.registry;
 
 import io.github.pymili.realpower.RealPower;
+import io.github.pymili.realpower.item.PowerSwordItem;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -13,9 +14,12 @@ public final class ModItems {
 	private ModItems() {
 	}
 
+	public static final PowerSwordItem POWER_SWORD = register("power_sword", properties -> new PowerSwordItem(properties));
+
 	public static void initialize() {
 		// 在此注册模组物品，例如：
 		// register("example_item", Item::new);
+		PowerSwordItem.registerEvents();
 	}
 
 	public static <T extends Item> T register(String name, Function<Item.Properties, T> factory) {
