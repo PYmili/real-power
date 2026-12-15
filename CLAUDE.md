@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（无上限蓄力、扣血、半血自动释放、5x 蓄力风力磁场、自定义「冰封」效果、长度/宽度按世界边界封顶的指数级增长、波前推进冲击波、流式地形破坏、全生物范围伤害、三档程序化多层自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
+Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（无上限蓄力、扣血、半格（1 点生命）自动释放、5x 蓄力风力磁场、自定义「冰封」效果、长度/宽度按世界边界封顶的指数级增长、波前推进冲击波、流式地形破坏、全生物范围伤害、三档程序化多层自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
 
 - Minecraft `1.21.4`，Fabric Loader `0.20.1`，Fabric API `0.119.4+1.21.4`，Java 21（CI 使用 JDK 25 构建）
 - 映射：Mojang 官方映射（`loom.officialMojangMappings()`），因此源码使用 Mojang 命名（如 `ResourceLocation`、`MinecraftServer`）
@@ -33,7 +33,7 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
   - `registry/ModItems`、`registry/ModBlocks`、`registry/ModItemGroups`：注册入口。`ModItems.register(name, factory)` 用 `Item.Properties.setId` 注册（1.21.4 必需）；`ModBlocks.register` / `registerWithItem` 注册方块及方块物品；`ModItemGroups` 用于把物品加入原版/自定义物品栏。新增内容写在各自的 `initialize()` 中
   - `registry/ModEffects` + `effect/FrozenEffect`：自定义有害状态效果 `real-power:frozen`（冰封；强减速、减跳跃强度、tick 中移除跳跃提升并维持冻结视觉；由 `RealPower.onInitialize` 调用 `ModEffects.initialize()` 注册；图标 `assets/real-power/textures/mob_effect/frozen.png` 18×18）
   - `item/PowerSwordItem`：力量之剑核心逻辑（无上限等级与风场/扣血、减速修饰符、世界边界/高度封顶的指数长度宽度、风场与自定义冰封效果、蓄力法阵粒子与观察者发包、释放入口、音效、发送震动包）
-  - `item/ShockwaveManager`：波前冲击波管理器：逐 tick 推进波前并按切片对已加载实体结算伤害/击退/点燃/落雷与冰封；流式地形 carver（仅已加载区块、每 tick ≤400 块破坏/≤4000 格检查、保留安全区/容器清空/基岩/流体/边界过滤）；波前/起始/终点粒子发送
+  - `item/ShockwaveManager`：波前冲击波管理器：逐 tick 推进波前并按切片对已加载实体结算伤害/击退/点燃/落雷（满蓄力落雷在主伤害前结算）与冰封（关闭 PvP 时跳过其他玩家）；流式地形 carver（仅在线玩家视距内已加载区块、精确射线-盒候选筛选与方向 Y 扫描、每 tick ≤400 块破坏/≤4000 格检查且按 carver 轮转、最多 8 个 carver、保留安全区/容器清空/基岩/流体/边界过滤、波前结束后可继续、断线后不持有玩家实体）；波前/起始/终点粒子发送
   - `particle/ModParticles`、`particle/PowerCircleParticleOptions`：自定义粒子 `real-power:power_circle` 的类型注册与 6 字段 (color, scale, normalX/Y/Z, style；`STYLE_SIGIL=0`/`STYLE_RING=1`/`STYLE_SHOCKWAVE=2`，scale 上限 64) Codec/StreamCodec
   - `network/PowerSwordShakePayload`：S2C 自定义负载（震动等级 + 时长），在 `RealPower.onInitialize` 注册 payload type
   - `mixin/ExampleMixin`：示例 mixin，挂在 `MinecraftServer.loadLevel`

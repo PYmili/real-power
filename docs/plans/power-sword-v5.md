@@ -43,10 +43,10 @@
     - `Attributes.MOVEMENT_SPEED`：`RealPower.id("frozen_slow")`，`-0.70`，`ADD_MULTIPLIED_TOTAL`（约 70% 强减速）
     - `Attributes.JUMP_STRENGTH`：`RealPower.id("frozen_no_jump")`，`-1.0`，`ADD_VALUE`（使普通跳跃强度归 0；原版 `RangedAttribute` 最小 0 会夹取）
   - 重写 `shouldApplyEffectTickThisTick(int duration, int amplifier)` 返回 `true`；重写 `applyEffectTick(ServerLevel level, LivingEntity entity, int amplifier)`：
-    - 若目标有 `MobEffects.JUMP`（跳跃提升）则移除，避免 `getJumpBoostPower()` 绕过跳跃强度=0
-    - 若 `entity.canFreeze()` 且当前冻结刻度低于 `getTicksRequiredToFreeze()`，设置 `setTicksFrozen(required + 20)` 以低频维持冻结视觉（避免每 tick 同步数值抖动；依赖原版每 tick -2 衰减）
+    - 若目标有 `MobEffects.JUMP`（跳跃提升）则通过 `level.getServer().execute(...)` 延迟移除（不在 `tickEffects` 迭代 `activeEffects` 时直接改集合，避免 CME；仅当仍带冰封时移除），防止 `getJumpBoostPower()` 绕过跳跃强度=0
+    - 若 `entity.canFreeze()` 且当前冻结刻度低于 `required - 1`，设置 `setTicksFrozen(Math.max(1, required - 1))`：保持接近完全冻结的视觉，同时始终低于完全冻结阈值，避免触发原版无归属冻结伤害（满足「无持续伤害」）
     - 返回 `true`（返回 false 会被移除）
-  - 不附加伤害
+  - 不附加伤害（不触发原版 freeze 伤害）
 - 效果图标：`src/main/resources/assets/real-power/textures/mob_effect/frozen.png`（18×18 RGBA 冰晶/雪花像素图标，透明底）
 - 语言：`RealPowerLanguageProvider` 增加 `effect.real-power.frozen`（zh_cn「冰封」，en_us「Frozen」）；由主代理运行 datagen 更新 `src/main/generated`
 - 注册：`RealPower.onInitialize()` 调用 `ModEffects.initialize()`
@@ -70,25 +70,25 @@
   - `t = (level - 1) / 399.0`（double）；`rawLength = 10.0 * Math.pow(4.8, t)`，`rawWidth = 1.5 * Math.pow(8.0, t)`（溢出为 Infinity 时由后续封顶处理）
   - 边界封顶几何：
     - 读取 `WorldBorder border = level.getWorldBorder()` 的 `getMinX/getMaxX/getMinZ/getMaxZ/getSize`（不要假设中心为 0），以及 `level.getMinY()/getMaxY()`
-    - 射线退出距离 `exitDist(origin, dir)`：起点在边界矩形/高度范围内时，对 X/Z 边界与 Y 高度做轴对齐射线求交取最小正退出距离（轴分量近 0 时按是否在区间内处理；任一轴在界外返回 0）
+    - 射线退出距离 `exitDist(origin, dir)`：起点在边界矩形/高度范围内时，对 X/Z 边界与 Y 高度做轴对齐射线求交取最小正退出距离（轴分量近 0 时按是否在区间内处理；任一轴在界外返回 0）；世界高度上界使用 `getMaxY() + 1` 作为可站立的排他上界（`getMaxY()` 为最高方块含端点坐标），避免站在世界顶层时被误判界外；carver 扫描最高方块 y 使用 `level.getMaxY()`
     - 水平垂直单位方向 `p = normalize((-dir.z, 0, dir.x))`（水平分量过小时用玩家 yaw 前向替代）
     - 令 `rMaxO = min(exitDist(O, p), exitDist(O, -p))`；宽度半径 `r = max(0, min(rawWidth, border.getSize()/2, rMaxO))`；长度 `L = min(rawLength, exitDist(O, dir))`。不在长度里减去宽度，避免超大宽度/贴边时长度反而归零；越界方块与实体会逐项过滤
     - 世界边界/区块实际处理仍保留逐方块 `worldBorder.isWithinBounds` 与 `isLoaded` 兜底；若最终 `L <= 0` 或 `r <= 0`，释放仍进入冷却/音效但不产生波前伤害与破坏
-  - 视觉 scale：`MAX_VISUAL_SCALE = 64.0f`；竖直蓄力法阵与波前/释放法阵使用 `min(r, 64)` 作为粒子 scale（Options 新上限 64），超出部分仅影响实际伤害/地形几何，不无限放大单粒子（避免 overfill）
+  - 视觉 scale：`MAX_VISUAL_SCALE = 64.0f`；竖直蓄力法阵与波前/释放法阵使用 `min(r, 64)` 作为粒子 scale（Options 新上限 64），超出部分仅影响实际伤害/地形几何，不无限放大单粒子（避免 overfill）；竖直法阵圆心抬高 `scale * 1.14 + 0.15`，覆盖 pulse 外扩约 1.13×scale 的最大可见半径，避免穿地
   - 地面法阵/风场边界/风场半径继续沿用 v4 1..4 档尺寸（8..18、25..32.5），不随无限等级无限扩大
 - 波前冲击波（`ShockwaveManager`）：
   - 波持续时间 `durationTicks = clamp(ceil(L / 2.0), 4, 40)`（长度 10→5 tick，48→24 tick，≥80→40 tick，超长波前在 2 秒内扫过）
-  - `ShockwaveManager.start(level, caster, origin, direction, length, width, chargeLevel, tier, color, damage, fullCharge)` 创建波前；每 tick `END_SERVER_TICK` 推进：
+  - `ShockwaveManager.start(level, caster, origin, direction, length, width, chargeLevel, tier, color, damage, fullCharge)` 创建波前（校验 origin/方向有限性、安全归一化、tier clamp 0..4）；每 tick `END_SERVER_TICK` 推进：
     - `elapsed++`，`prevDist`→`currDist = length * elapsed / durationTicks`
-    - **伤害波前**：遍历 `level.getAllEntities()`（仅已加载实体、主线程），对每个合法 `LivingEntity`（沿用 v4 `isValidTarget`：排除施放者/已移除/非存活/旁观玩家；包含其他玩家/生物/盔甲架等；附加世界边界检查）：
+    - **伤害波前**：遍历 `level.getAllEntities()`（仅已加载实体、主线程），对每个合法 `LivingEntity`（沿用 v4 `isValidTarget`：排除施放者/已移除/非存活/旁观玩家；包含其他玩家/生物/盔甲架等；**关闭 PvP 时跳过其他玩家**；附加世界边界检查）：
       - 计算实体中心到射线的投影 `t` 与垂直距离，实体半径 = `max(bbWidth, bbHeight) * 0.5`；若 `[t - 半径, t + 半径]` 与 `[prevDist, currDist]` 相交且垂直距离 ≤ `width + 半径`，且该实体本波次未命中（`UUID` 集合去重），则命中
-      - 伤害沿用 v4：物理攻击（`playerAttack`）+ 魔法（`MAGIC`）各半，清 `invulnerableTime`；水平击退、点燃（`STAGE_FIRE_TICKS[tier]`）；`fullCharge` 时增加 100t 缓慢/虚弱，并最多对 8 个命中目标触发视觉落雷 + 手动 5 点雷击伤害 + 点燃 160t；命中后若目标存活且允许，施加自定义「冰封」效果（跳过创造玩家/旁观）
+      - 伤害沿用 v4：物理攻击（`playerAttack`）+ 魔法（`MAGIC`）各半，清 `invulnerableTime`；水平击退、点燃（`STAGE_FIRE_TICKS[tier]`）；`fullCharge` 时在主伤害**之前**施加 100t 缓慢/虚弱并对最多 8 个命中目标触发视觉落雷 + 手动 5 点雷击伤害 + 点燃 160t（避免普通生物被主伤害击杀后跳过落雷）；主伤害命中且存活后结算击退/点燃；命中时若目标存活且允许，施加自定义「冰封」效果（跳过创造玩家/旁观/关闭 PvP 时的其他玩家）
       - 每个实体仅命中一次；波前到达时按距离顺序结算
     - **地形破坏（流式 carve）**：替换 v4 的一次性全量 `destroyTerrain` / 全局 `DestructionBatch` 队列：
-      - 释放时基于在线玩家 `PlayerList.getViewDistance()` 枚举各玩家周围已加载区块（按 `ServerChunkCache.getChunkNow(cx, cz)` / `hasChunk` 确认，不触发加载），筛选区块 AABB 与通道（origin→end、半径 width + 2、Y 范围受世界高度与通道包围盒限制）相交且投影 `[minT, maxT]` 与 `[0, L]` 相交的区块，按 `minT` 排序；世界边界/世界高度外跳过
-      - 波前推进到区块 `entryT`（`max(0, minT)`）时激活该区块；对激活区块扫描 16×16×(与通道 Y 范围交集) 的方块：保留 3×3 整列安全区（以释放时玩家 `blockPosition()` 为准）、`distanceToCylinderSq` ≤ width²、`worldBorder.isWithinBounds`、`level.isLoaded`、非空气、非流体、`getDestroySpeed >= 0`、非 `WITHER_IMMUNE`；通过后清空容器/战利品表（`RandomizableContainer` 清 lootTable/seed + `Clearable.tryClear`）并 `setBlock(AIR, 3)`，每 16 块发 `levelEvent(null, 2001, pos, Block.getId(state))`
-      - 全局每 tick 预算：最多破坏 400 块、最多检查约 4000 个候选方块；预算按活跃区块游标推进，区块卸载则跳过；波前结束后 carver 可继续用预算清空剩余已激活区块；服务器停止/玩家断开清理相应引用（carver 不持有玩家实体；仅保存 feet BlockPos 与 UUID 用于管理）
-    - **粒子/音效**：起始（start 时）在起点生成完整法阵（`STYLE_SIGIL`，scale=min(width,64)）+ 起点爆炸粒子；每 tick 在 `front = origin + direction * currDist` 生成 `STYLE_SHOCKWAVE`（scale=min(width,64)，法线 `-direction`）与适量原版粒子（DUST/END_ROD/ELECTRIC_SPARK/FLAME/SOUL_FIRE_FLAME/GUST，按 tier；环形尘土点数 ≤16）；若单 tick 步长 > 8 格，额外在扫过区间内最多生成 3 个轻量 `STYLE_RING`/尘土标记；最后一 tick 在终点生成爆炸/音爆（tier≥3/4）粒子；所有粒子按发射点附近 64 格筛选观察者，用 `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发送（沿用 v4 major 修复方式并泛化到蓄力/波前）
+      - 释放时基于在线玩家 `PlayerList.getViewDistance()` 枚举各玩家周围已加载区块（按 `ServerChunkCache.getChunkNow(cx, cz)` 确认，不触发加载），用**精确射线-盒 slab 相交**（区块 AABB 的 X/Z 按 width+1 外扩、Y 使用世界高度）计算 `entryT/tExit`，按真实射线方向取区块内 Y 子范围与扫描步进（向下射线从高到低）；筛选通道内区块按 `entryT` 排序；世界边界/世界高度外跳过
+      - 波前推进到区块 `entryT` 时激活该区块；对激活区块扫描 16×16×该区块 Y 子范围：保留 3×3 整列安全区（以释放时玩家 `blockPosition()` 为准）、`distanceToCylinderSq` ≤ width²、`worldBorder.isWithinBounds`、`level.isLoaded`、非空气、非流体、`getDestroySpeed >= 0`、非 `WITHER_IMMUNE`；通过后清空容器/战利品表（`RandomizableContainer` 清 lootTable/seed + `Clearable.tryClear`）并 `setBlock(AIR, 3)`，每 16 块（从第 1 块起）发 `levelEvent(null, 2001, pos, Block.getId(state))`
+      - 全局每 tick 预算：最多破坏 400 块、最多检查约 4000 个候选方块；按 carver **时间片轮转**公平分配（每轮每任务 ≤32 块/≤256 次检查），避免超长任务饿死其他玩家；最多保留 8 个 carver，同一玩家再次释放时替换其未完成旧 carver；区块卸载则跳过；波前结束后 carver 可继续用预算清空剩余已激活区块；服务器停止/玩家断开清理相应引用（carver 不持有玩家实体；仅保存 feet BlockPos 与 owner UUID 用于管理）
+    - **粒子/音效**：起始（start 时）在起点生成完整法阵（`STYLE_SIGIL`，scale=min(width,64)）+ 起点爆炸粒子；每 tick 在 `front = origin + direction * currDist` 生成 `STYLE_SHOCKWAVE`（scale=min(width,64)，法线 `-direction`）与适量原版粒子（DUST/END_ROD/ELECTRIC_SPARK/FLAME/SOUL_FIRE_FLAME/GUST，按 tier；环形尘土点数 ≤12）；若单 tick 步长 > 8 格，在扫过区间中点额外生成 1 个轻量 `STYLE_RING`/尘土标记（限制并发 quad）；最后一 tick 在终点生成爆炸/音爆（tier≥3/4）粒子；所有粒子按发射点附近 64 格筛选观察者，用 `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发送（沿用 v4 major 修复方式并泛化到蓄力/波前）
     - 结束：移除波前记录；`sendShake` 与 `playReleaseSounds` 在释放时播放（沿用 v4）
   - 蓄力阶段粒子发送：竖直法阵 scale 最大 64 时圆心可能高于玩家 60+ 格，超过原版 32 格广播半径；蓄力圆环/风场边界/竖直法阵/尘埃粒子的发送统一使用按玩家位置 64 格筛选观察者 + `overrideLimiter` 包发送（修复 v3 既有 tier4 风场尘埃 32.5 格问题）。原版粒子参数/数量保持 v4 或小幅调整
   - 风场冻结改造：`applyWindField` 移除原版 `setTicksFrozen` 与 `MOVEMENT_SLOWDOWN` 刷新，改为每 20 tick 对候选目标施加/刷新 `ModEffects.FROZEN`（80 tick, amplifier 0）；其余推力/目标过滤/每 2 tick 节奏/128 实体上限保持
@@ -180,7 +180,8 @@
 | 无上限指数尺寸超出内存/时间 | 几何按世界边界/高度封顶；波前时长 ≤40 tick；伤害遍历已加载实体；carver 只用玩家视距内已加载区块 + 每 tick 固定扫描/破坏预算 |
 | 已加载区块无公开全量枚举 API | 用各在线玩家 `viewDistance` 范围 + `ServerChunkCache.getChunkNow/hasChunk` 收集候选，再按通道几何筛选；文档注明未覆盖无玩家的强制加载区块 |
 | 波前伤害重复命中/漏判 | 波前区间用实体半径扩展相交判定，`UUID` 去重；首 tick 处理 at 0 段；结束前清除状态 |
-| 自定义效果跳跃提升绕过/属性未生效 | tick 中移除 `MobEffects.JUMP`；使用 `ADD_MULTIPLIED_TOTAL`/`ADD_VALUE`；按研究签名实现并编译核对 |
+| 自定义效果触发原版冻结伤害 / 跳跃提升绕过 / CME | 冻结刻度保持 `required - 1` 避免 `isFullyFrozen` 触发原版 freeze 伤害；通过服务器任务队列延迟移除 `MobEffects.JUMP` 避免 tickEffects 迭代 CME；使用 `ADD_MULTIPLIED_TOTAL`/`ADD_VALUE` |
+| 流式 carver 漏块/顺序错误/饥饿 | 区块候选改用精确射线-盒 slab 相交与真实方向 Y 子范围；预算按 carver 时间片轮转；限制最多 8 个 carver，同一玩家新释放替换旧 carver |
 | 超出 32 格粒子不可见 | 所有蓄力/波前粒子走观察者筛选 + `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发包 |
 | 视觉 scale 64 过绘/性能 | 波前每 tick 1 个 style2，最多 20 并发；法阵模板 ~500 quad 可接受；overdraw 由审查评估 |
 | 波前较长导致延迟命中体验 | 速度 2 格/tick，≥80 格时 40 tick 跨完；击退/点燃/音效即时起点反馈；可调整常量 |
