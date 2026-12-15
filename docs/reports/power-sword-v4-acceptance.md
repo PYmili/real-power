@@ -3,7 +3,8 @@
 - 分支：`feat/power-sword-v4`
 - PR：#4 https://github.com/PYmili/real-power/pull/4
 - 基线：`main @ ef28869`
-- 功能提交：`56956a0`（粒子重设计）、`a702f11`（400 级与指数长宽）、审查修复 `44116d4`、文档 `39cc432` / `2042919` / `44031ca`
+- 功能提交：`56956a0`（粒子重设计）、`a702f11`（400 级与指数长宽）、审查修复 `44116d4`、文档 `39cc432` / `2042919` / `44031ca` / `a5b591a`
+- 合并提交：`aa0902f`（PR #4，2026-12-15）
 - 计划：`docs/plans/power-sword-v4.md`
 
 ## 1. 交付内容
@@ -65,7 +66,9 @@
 
 ## 3.1 CI 门禁结果
 
-- 待分支推送后由 GitHub Actions `build` workflow（push 与 pull_request）验证并补充。
+- 提交 `a5b591a` 的 GitHub Actions `build` workflow（`push` 与 `pull_request` 各一条）最终均为 `success`。
+- `push` 运行首次在 07:40:58 因 Maven Central 返回 `429 Too Many Requests` 导致依赖 POM 解析失败（`commons-parent`、`netty-parent`、`log4j`、`slf4j-parent` 等，与 v3 相同的偶发镜像限流）；重跑失败 job 后于 07:43:09 通过。`pull_request` 运行一次通过。
+- PR #4 合并提交：`aa0902f`（已确认 `state=closed merged=true`）。
 
 ## 4. 验收结果
 
