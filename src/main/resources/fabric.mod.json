@@ -1,0 +1,41 @@
+{
+	"schemaVersion": 1,
+	"id": "real-power",
+	"version": "${version}",
+	"name": "Real Power",
+	"description": "《真正的力量》——添加充满力量感、足以毁灭世界的工具与机制。",
+	"authors": [
+		"pymili"
+	],
+	"contact": {
+		"homepage": "https://github.com/pymili/real-power",
+		"sources": "https://github.com/pymili/real-power"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/real-power/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"io.github.pymili.realpower.RealPower"
+		],
+		"client": [
+			"io.github.pymili.realpower.client.RealPowerClient"
+		],
+		"fabric-datagen": [
+			"io.github.pymili.realpower.client.RealPowerDataGenerator"
+		]
+	},
+	"mixins": [
+		"real-power.mixins.json",
+		{
+			"config": "real-power.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.21.4",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

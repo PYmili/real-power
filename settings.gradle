@@ -1,0 +1,18 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		// 阿里云的 Gradle 插件镜像
+		maven { url = 'https://maven.aliyun.com/repository/gradle-plugin' }
+		// 阿里云的公共仓库镜像，加速普通依赖下载
+		maven { url = 'https://maven.aliyun.com/repository/public' }
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+
+// Should match your modid
+rootProject.name = 'real-power'
