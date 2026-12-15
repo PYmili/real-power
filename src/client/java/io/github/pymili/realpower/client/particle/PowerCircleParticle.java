@@ -15,34 +15,43 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float NORMAL_OFFSET = 0.02f;
 	private static final int LIFETIME_TICKS = 20;
 	private static final float MIN_SCALE = 0.05f;
-	private static final float MAX_SCALE = 40.0f;
+	private static final float MAX_SCALE = 64.0f;
 	private static final float HORIZONTAL_NORMAL_THRESHOLD = 0.99f;
 	private static final float EPSILON_SQ = 1.0e-8f;
 	private static final float BASE_GLOW_HALF_SIZE = 1.02f;
 	private static final float BASE_GLOW_ALPHA_SIGIL = 0.22f;
 	private static final float BASE_GLOW_ALPHA_RING = 0.18f;
+	private static final float BASE_GLOW_ALPHA_SHOCKWAVE = 0.24f;
 	private static final float ACCENT_WHITE_MIX = 0.72f;
+	private static final float DEEP_DARKEN = 0.55f;
+	private static final float PULSE_SCALE_START = 0.78f;
+	private static final float PULSE_SCALE_GROWTH = 0.34f;
+	private static final float PULSE_ALPHA_FADE = 0.65f;
 	private static final float LAYER_NORMAL_STEP = 0.003f;
 	private static final float LAYER_NORMAL_RADIUS_FACTOR = 0.12f;
 	private static final float TWO_PI = (float) (Math.PI * 2.0);
 	private static final float PI_F = (float) Math.PI;
 
-	private static final float[] SIGIL_SPEEDS = {0.015f, -0.032f, 0.022f, -0.05f};
+	private static final float[] SIGIL_SPEEDS = {0.015f, -0.030f, 0.022f, -0.05f};
 	private static final float[] RING_SPEEDS = {0.010f, -0.020f};
+	private static final float[] SHOCKWAVE_SPEEDS = {0.020f, -0.035f, 0.015f};
 
-	// 预计算四边形模板，每项 12 个 float：
-	// [p0x, p0z, p1x, p1z, p2x, p2z, p3x, p3z, layer, colorRole, alphaMul, depth]
-	private static final int QUAD_STRIDE = 12;
+	// 预计算四边形模板，每项 13 个 float：
+	// [p0x, p0z, p1x, p1z, p2x, p2z, p3x, p3z, layer, colorRole, alphaMul, depth, pulse]
+	private static final int QUAD_STRIDE = 13;
 	private static final int LAYER_INDEX = 8;
 	private static final int ROLE_INDEX = 9;
 	private static final int ALPHA_INDEX = 10;
 	private static final int DEPTH_INDEX = 11;
+	private static final int PULSE_INDEX = 12;
 	private static final int ROLE_PRIMARY = 0;
 	private static final int ROLE_ACCENT = 1;
-	private static final int TEMPLATE_CAPACITY_QUADS = 512;
+	private static final int ROLE_DEEP = 2;
+	private static final int TEMPLATE_CAPACITY_QUADS = 640;
 
 	private static final float[] SIGIL_QUADS = buildSigilQuads();
 	private static final float[] RING_QUADS = buildRingQuads();
+	private static final float[] SHOCKWAVE_QUADS = buildShockwaveQuads();
 
 	private final float radius;
 	private final float rotationOffset;
@@ -58,6 +67,9 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private final float accentR;
 	private final float accentG;
 	private final float accentB;
+	private final float deepR;
+	private final float deepG;
+	private final float deepB;
 
 	public PowerCircleParticle(ClientLevel level, double x, double y, double z,
 			PowerCircleParticleOptions options, SpriteSet sprites) {
@@ -74,10 +86,15 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		this.normalX = options.normalX();
 		this.normalY = options.normalY();
 		this.normalZ = options.normalZ();
-		if (options.style() == PowerCircleParticleOptions.STYLE_RING) {
+		int style = options.style();
+		if (style == PowerCircleParticleOptions.STYLE_RING) {
 			this.quads = RING_QUADS;
 			this.layerSpeeds = RING_SPEEDS;
 			this.baseGlowAlpha = BASE_GLOW_ALPHA_RING;
+		} else if (style == PowerCircleParticleOptions.STYLE_SHOCKWAVE) {
+			this.quads = SHOCKWAVE_QUADS;
+			this.layerSpeeds = SHOCKWAVE_SPEEDS;
+			this.baseGlowAlpha = BASE_GLOW_ALPHA_SHOCKWAVE;
 		} else {
 			this.quads = SIGIL_QUADS;
 			this.layerSpeeds = SIGIL_SPEEDS;
@@ -97,6 +114,9 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		this.accentR = this.primaryR + (1.0f - this.primaryR) * ACCENT_WHITE_MIX;
 		this.accentG = this.primaryG + (1.0f - this.primaryG) * ACCENT_WHITE_MIX;
 		this.accentB = this.primaryB + (1.0f - this.primaryB) * ACCENT_WHITE_MIX;
+		this.deepR = this.primaryR * DEEP_DARKEN;
+		this.deepG = this.primaryG * DEEP_DARKEN;
+		this.deepB = this.primaryB * DEEP_DARKEN;
 		this.setColor(this.primaryR, this.primaryG, this.primaryB);
 
 		if (sprites != null) {
@@ -133,6 +153,8 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		}
 		float halfSize = this.radius * (0.94f + 0.08f * progress);
 		float time = (float) interpolatedAge;
+		float pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
+		float pulseFade = 1.0f - PULSE_ALPHA_FADE * progress;
 
 		Vec3 cameraPos = camera.getPosition();
 		double worldX = Mth.lerp(partialTick, this.xo, this.x);
@@ -273,17 +295,23 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		float angle0 = this.rotationOffset + time * speeds[0];
 		float cos0 = Mth.cos(angle0);
 		float sin0 = Mth.sin(angle0);
-		float angle1 = this.rotationOffset + time * speeds[1];
-		float cos1 = Mth.cos(angle1);
-		float sin1 = Mth.sin(angle1);
+		float cos1 = 0.0f;
+		float sin1 = 0.0f;
 		float cos2 = 0.0f;
 		float sin2 = 0.0f;
 		float cos3 = 0.0f;
 		float sin3 = 0.0f;
+		if (speeds.length > 1) {
+			float angle1 = this.rotationOffset + time * speeds[1];
+			cos1 = Mth.cos(angle1);
+			sin1 = Mth.sin(angle1);
+		}
 		if (speeds.length > 2) {
 			float angle2 = this.rotationOffset + time * speeds[2];
 			cos2 = Mth.cos(angle2);
 			sin2 = Mth.sin(angle2);
+		}
+		if (speeds.length > 3) {
 			float angle3 = this.rotationOffset + time * speeds[3];
 			cos3 = Mth.cos(angle3);
 			sin3 = Mth.sin(angle3);
@@ -314,17 +342,27 @@ public class PowerCircleParticle extends TextureSheetParticle {
 				}
 			}
 
-			float alpha = Mth.clamp(envelope * data[base + ALPHA_INDEX], 0.0f, 1.0f);
+			boolean pulse = data[base + PULSE_INDEX] > 0.0f;
+			float alphaMul = data[base + ALPHA_INDEX];
+			if (pulse) {
+				alphaMul *= pulseFade;
+			}
+			float alpha = Mth.clamp(envelope * alphaMul, 0.0f, 1.0f);
 			if (alpha <= 0.0f) {
 				continue;
 			}
+			int role = (int) data[base + ROLE_INDEX];
 			float red;
 			float green;
 			float blue;
-			if ((int) data[base + ROLE_INDEX] == ROLE_ACCENT) {
+			if (role == ROLE_ACCENT) {
 				red = this.accentR;
 				green = this.accentG;
 				blue = this.accentB;
+			} else if (role == ROLE_DEEP) {
+				red = this.deepR;
+				green = this.deepG;
+				blue = this.deepB;
 			} else {
 				red = this.primaryR;
 				green = this.primaryG;
@@ -345,6 +383,17 @@ public class PowerCircleParticle extends TextureSheetParticle {
 			float z2 = data[base + 5];
 			float x3 = data[base + 6];
 			float z3 = data[base + 7];
+			if (pulse) {
+				// 局部坐标绕原点等比缩放，正向缩放保持绕序与旋转不变
+				x0 *= pulseScale;
+				z0 *= pulseScale;
+				x1 *= pulseScale;
+				z1 *= pulseScale;
+				x2 *= pulseScale;
+				z2 *= pulseScale;
+				x3 *= pulseScale;
+				z3 *= pulseScale;
+			}
 
 			if (flipWinding) {
 				addVertex(vertexConsumer, quadCenterX, quadCenterY, quadCenterZ, ux, uy, uz, vx, vy, vz,
@@ -371,44 +420,47 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static float[] buildSigilQuads() {
 		TemplateBuilder builder = new TemplateBuilder();
 
-		// layer 0：外环组（慢速正向）
-		builder.addRing(0, ROLE_PRIMARY, 0.25f, 1.0f, 0.035f, 48, 0.0f, TWO_PI);
-		builder.addRing(0, ROLE_PRIMARY, 0.95f, 1.0f, 0.018f, 56, 0.0f, TWO_PI);
-		builder.addRing(0, ROLE_ACCENT, 0.80f, 0.925f, 0.008f, 48, 0.0f, TWO_PI);
-		for (int i = 0; i < 48; i++) {
-			float angle = i * (TWO_PI / 48.0f);
-			float cos = (float) Math.cos(angle);
-			float sin = (float) Math.sin(angle);
-			if ((i & 3) == 0) {
-				// 每 4 根加粗加长
-				builder.addSegment(0, ROLE_ACCENT, 0.95f,
-						0.94f * cos, 0.94f * sin, 0.995f * cos, 0.995f * sin, 0.011f);
+		// layer 0：外环组（慢速正向）+ 扩散脉冲环
+		builder.addDashedRing(0, ROLE_DEEP, 0.62f, 1.045f, 0.016f, 12, 0.62f);
+		builder.addRing(0, ROLE_PRIMARY, 0.24f, 1.0f, 0.035f, 56, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_ACCENT, 0.92f, 1.0f, 0.011f, 64, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_PRIMARY, 0.72f, 0.94f, 0.008f, 56, 0.0f, TWO_PI);
+		for (int i = 0; i < 64; i++) {
+			float angle = i * (TWO_PI / 64.0f);
+			if ((i & 7) == 0) {
+				// 每 8 根加粗加长
+				builder.addRadialSegment(0, ROLE_ACCENT, 0.92f, angle, 0.93f, 0.995f, 0.012f);
 			} else {
-				builder.addSegment(0, ROLE_PRIMARY, 0.75f,
-						0.94f * cos, 0.94f * sin, 0.975f * cos, 0.975f * sin, 0.006f);
+				builder.addRadialSegment(0, ROLE_PRIMARY, 0.75f, angle, 0.945f, 0.985f, 0.005f);
 			}
 		}
+		builder.addRing(0, ROLE_ACCENT, 0.55f, 1.02f, 0.022f, 40, 0.0f, TWO_PI, 1);
 
-		// layer 1：符文环（反向）
-		for (int i = 0; i < 12; i++) {
-			float angle = i * (TWO_PI / 12.0f);
-			float cx = 0.78f * (float) Math.cos(angle);
-			float cz = 0.78f * (float) Math.sin(angle);
-			builder.addDiamond(1, (i & 1) == 0 ? ROLE_PRIMARY : ROLE_ACCENT,
-					0.90f, cx, cz, 0.045f, 0.045f);
+		// layer 1：符文带（反向）
+		for (int i = 0; i < 16; i++) {
+			float angle = i * (TWO_PI / 16.0f);
+			boolean even = (i & 1) == 0;
+			builder.addDiamondRadial(1, even ? ROLE_PRIMARY : ROLE_ACCENT, even ? 0.85f : 0.95f,
+					angle, 0.80f, 0.045f, 0.028f);
+		}
+		for (int i = 0; i < 8; i++) {
+			// 分布在菱形间隔位置
+			float angle = PI_F / 16.0f + i * (TWO_PI / 8.0f);
+			builder.addOutwardChevron(1, (i & 1) == 0 ? ROLE_ACCENT : ROLE_PRIMARY, 0.88f,
+					angle, 0.835f, 0.765f, 0.09f, 0.0075f);
 		}
 		for (int i = 0; i < 4; i++) {
-			float start = i * (TWO_PI / 4.0f) - 0.275f;
-			builder.addRing(1, ROLE_PRIMARY, 0.85f, 0.66f, 0.022f, 6, start, 0.55f);
+			float start = i * (TWO_PI / 4.0f) - 0.575f;
+			builder.addRing(1, ROLE_PRIMARY, 0.82f, 0.67f, 0.018f, 6, start, 1.15f);
 		}
 
-		// layer 2：八芒星 {8/3} 折线（正向）
+		// layer 2：双星层（正向）
 		float[] starX = new float[8];
 		float[] starZ = new float[8];
 		for (int i = 0; i < 8; i++) {
 			float angle = i * (TWO_PI / 8.0f);
-			starX[i] = 0.58f * (float) Math.cos(angle);
-			starZ[i] = 0.58f * (float) Math.sin(angle);
+			starX[i] = 0.60f * (float) Math.cos(angle);
+			starZ[i] = 0.60f * (float) Math.sin(angle);
 		}
 		for (int i = 0; i < 8; i++) {
 			int j = (i + 3) & 7;
@@ -418,13 +470,27 @@ public class PowerCircleParticle extends TextureSheetParticle {
 			int j = (i + 3) & 7;
 			builder.addSegment(2, ROLE_ACCENT, 0.90f, starX[i], starZ[i], starX[j], starZ[j], 0.014f);
 		}
+		builder.addPolygonEdges(2, ROLE_PRIMARY, 0.20f, 4, 0.44f, 0.0f, 0.032f);
+		builder.addPolygonEdges(2, ROLE_ACCENT, 0.80f, 4, 0.44f, 0.0f, 0.012f);
+		for (int i = 0; i < 8; i++) {
+			float angle = PI_F / 8.0f + i * (TWO_PI / 8.0f);
+			builder.addRadialSegment(2, ROLE_ACCENT, 0.82f, angle, 0.47f, 0.54f, 0.008f);
+		}
 
 		// layer 3：内层（反向）
-		builder.addRing(3, ROLE_ACCENT, 0.85f, 0.34f, 0.010f, 36, 0.0f, TWO_PI);
-		builder.addRing(3, ROLE_PRIMARY, 0.80f, 0.28f, 0.030f, 10, -1.1f, 2.2f);
-		builder.addRing(3, ROLE_PRIMARY, 0.80f, 0.28f, 0.030f, 10, PI_F - 1.1f, 2.2f);
-		builder.addRing(3, ROLE_ACCENT, 0.95f, 0.12f, 0.018f, 24, 0.0f, TWO_PI);
-		builder.addDiamond(3, ROLE_PRIMARY, 0.95f, 0.0f, 0.0f, 0.07f, 0.07f);
+		builder.addRing(3, ROLE_ACCENT, 0.85f, 0.35f, 0.010f, 36, 0.0f, TWO_PI);
+		builder.addRing(3, ROLE_PRIMARY, 0.82f, 0.29f, 0.028f, 10, -1.1f, 2.2f);
+		builder.addRing(3, ROLE_PRIMARY, 0.82f, 0.29f, 0.028f, 10, PI_F - 1.1f, 2.2f);
+		for (int i = 0; i < 4; i++) {
+			float angle = PI_F / 4.0f + i * (TWO_PI / 4.0f);
+			boolean even = (i & 1) == 0;
+			builder.addDiamondRadial(3, even ? ROLE_PRIMARY : ROLE_ACCENT, 0.95f,
+					angle, 0.23f, 0.032f, 0.024f);
+		}
+		builder.addRing(3, ROLE_ACCENT, 0.85f, 0.14f, 0.015f, 24, 0.0f, TWO_PI);
+		builder.addRing(3, ROLE_PRIMARY, 0.78f, 0.10f, 0.012f, 16, 0.0f, TWO_PI);
+		builder.addDiamond(3, ROLE_ACCENT, 0.95f, 0.0f, 0.0f, 0.075f, 0.020f);
+		builder.addDiamond(3, ROLE_ACCENT, 0.95f, 0.0f, 0.0f, 0.020f, 0.075f);
 
 		return builder.finish();
 	}
@@ -432,19 +498,62 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static float[] buildRingQuads() {
 		TemplateBuilder builder = new TemplateBuilder();
 
-		// layer 0：外双环 + 内细环（慢速正向）
-		builder.addRing(0, ROLE_PRIMARY, 0.22f, 1.0f, 0.030f, 40, 0.0f, TWO_PI);
-		builder.addRing(0, ROLE_PRIMARY, 0.90f, 1.0f, 0.014f, 48, 0.0f, TWO_PI);
-		builder.addRing(0, ROLE_ACCENT, 0.75f, 0.955f, 0.008f, 40, 0.0f, TWO_PI);
+		// layer 0：外环组 + 脉冲环（慢速正向）
+		builder.addDashedRing(0, ROLE_DEEP, 0.62f, 1.04f, 0.018f, 12, 0.62f);
+		builder.addRing(0, ROLE_PRIMARY, 0.24f, 1.0f, 0.035f, 44, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_ACCENT, 0.90f, 1.0f, 0.012f, 52, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_PRIMARY, 0.74f, 0.95f, 0.008f, 44, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_ACCENT, 0.50f, 1.0f, 0.022f, 32, 0.0f, TWO_PI, 1);
 
-		// layer 1：24 枚菱形刻度（慢速反向）
+		// layer 1：菱形刻度与环绕菱形（慢速反向）
+		for (int i = 0; i < 32; i++) {
+			float angle = i * (TWO_PI / 32.0f);
+			boolean even = (i & 1) == 0;
+			builder.addDiamondRadial(1, even ? ROLE_PRIMARY : ROLE_ACCENT, 0.90f,
+					angle, 0.975f, 0.017f, 0.010f);
+		}
+		for (int i = 0; i < 8; i++) {
+			float angle = i * (TWO_PI / 8.0f);
+			boolean even = (i & 1) == 0;
+			builder.addDiamondRadial(1, even ? ROLE_ACCENT : ROLE_PRIMARY, 0.95f,
+					angle, 0.90f, 0.032f, 0.024f);
+		}
+
+		return builder.finish();
+	}
+
+	private static float[] buildShockwaveQuads() {
+		TemplateBuilder builder = new TemplateBuilder();
+
+		// layer 0：外虚线光环 + 外主环（正向）
+		builder.addDashedRing(0, ROLE_DEEP, 0.62f, 1.04f, 0.018f, 12, 0.62f);
+		builder.addRing(0, ROLE_PRIMARY, 0.26f, 1.0f, 0.048f, 40, 0.0f, TWO_PI);
+		builder.addRing(0, ROLE_ACCENT, 0.95f, 1.0f, 0.013f, 44, 0.0f, TWO_PI);
+
+		// layer 1：次主环 + 径向刻度（反向）
+		builder.addRing(1, ROLE_PRIMARY, 0.22f, 0.93f, 0.040f, 32, 0.0f, TWO_PI);
+		builder.addRing(1, ROLE_ACCENT, 0.85f, 0.93f, 0.011f, 36, 0.0f, TWO_PI);
 		for (int i = 0; i < 24; i++) {
 			float angle = i * (TWO_PI / 24.0f);
-			float cx = 0.972f * (float) Math.cos(angle);
-			float cz = 0.972f * (float) Math.sin(angle);
-			builder.addDiamond(1, (i & 1) == 0 ? ROLE_PRIMARY : ROLE_ACCENT,
-					0.90f, cx, cz, 0.017f, 0.017f);
+			if (i % 3 == 0) {
+				builder.addRadialSegment(1, ROLE_ACCENT, 0.90f, angle, 0.935f, 0.995f, 0.011f);
+			} else {
+				builder.addRadialSegment(1, ROLE_PRIMARY, 0.78f, angle, 0.95f, 0.985f, 0.006f);
+			}
 		}
+
+		// layer 2：外向箭头符文 + 内环 + 辐条 + 脉冲环（正向）
+		for (int i = 0; i < 8; i++) {
+			float angle = i * (TWO_PI / 8.0f);
+			builder.addOutwardChevron(2, (i & 1) == 0 ? ROLE_ACCENT : ROLE_PRIMARY, 0.90f,
+					angle, 0.84f, 0.72f, 0.11f, 0.011f);
+		}
+		builder.addRing(2, ROLE_PRIMARY, 0.80f, 0.55f, 0.022f, 30, 0.0f, TWO_PI);
+		for (int i = 0; i < 8; i++) {
+			float angle = i * (TWO_PI / 8.0f);
+			builder.addRadialSegment(2, ROLE_PRIMARY, 0.75f, angle, 0.20f, 0.52f, 0.010f);
+		}
+		builder.addRing(2, ROLE_ACCENT, 0.70f, 1.0f, 0.024f, 32, 0.0f, TWO_PI, 1);
 
 		return builder.finish();
 	}
@@ -474,6 +583,12 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		private void addQuad(int layer, int role, float alphaMul,
 				float x0, float z0, float x1, float z1,
 				float x2, float z2, float x3, float z3) {
+			this.addQuad(layer, role, alphaMul, 0, x0, z0, x1, z1, x2, z2, x3, z3);
+		}
+
+		private void addQuad(int layer, int role, float alphaMul, int pulse,
+				float x0, float z0, float x1, float z1,
+				float x2, float z2, float x3, float z3) {
 			if (this.quadCount >= TEMPLATE_CAPACITY_QUADS) {
 				throw new IllegalStateException("Power circle template capacity exceeded");
 			}
@@ -490,6 +605,7 @@ public class PowerCircleParticle extends TextureSheetParticle {
 			this.data[base + ROLE_INDEX] = role;
 			this.data[base + ALPHA_INDEX] = alphaMul;
 			this.data[base + DEPTH_INDEX] = layer;
+			this.data[base + PULSE_INDEX] = pulse;
 			this.quadCount++;
 		}
 
@@ -511,8 +627,22 @@ public class PowerCircleParticle extends TextureSheetParticle {
 					ax + nx, az + nz);
 		}
 
+		private void addRadialSegment(int layer, int role, float alphaMul,
+				float angle, float innerRadius, float outerRadius, float halfWidth) {
+			float cos = (float) Math.cos(angle);
+			float sin = (float) Math.sin(angle);
+			this.addSegment(layer, role, alphaMul,
+					innerRadius * cos, innerRadius * sin,
+					outerRadius * cos, outerRadius * sin, halfWidth);
+		}
+
 		private void addRing(int layer, int role, float alphaMul,
 				float radius, float halfWidth, int segments, float startAngle, float sweep) {
+			this.addRing(layer, role, alphaMul, radius, halfWidth, segments, startAngle, sweep, 0);
+		}
+
+		private void addRing(int layer, int role, float alphaMul,
+				float radius, float halfWidth, int segments, float startAngle, float sweep, int pulse) {
 			if (segments <= 0) {
 				return;
 			}
@@ -527,11 +657,23 @@ public class PowerCircleParticle extends TextureSheetParticle {
 				float c1 = (float) Math.cos(a1);
 				float s1 = (float) Math.sin(a1);
 				// CCW 绕序：外弧起点 -> 外弧终点 -> 内弧终点 -> 内弧起点
-				this.addQuad(layer, role, alphaMul,
+				this.addQuad(layer, role, alphaMul, pulse,
 						outer * c0, outer * s0,
 						outer * c1, outer * s1,
 						inner * c1, inner * s1,
 						inner * c0, inner * s0);
+			}
+		}
+
+		private void addDashedRing(int layer, int role, float alphaMul,
+				float radius, float halfWidth, int dashes, float fill) {
+			if (dashes <= 0) {
+				return;
+			}
+			float step = TWO_PI / dashes;
+			float sweep = step * fill;
+			for (int i = 0; i < dashes; i++) {
+				this.addRing(layer, role, alphaMul, radius, halfWidth, 1, i * step, sweep, 0);
 			}
 		}
 
@@ -543,6 +685,54 @@ public class PowerCircleParticle extends TextureSheetParticle {
 					centerX, centerZ + halfZ,
 					centerX - halfX, centerZ,
 					centerX, centerZ - halfZ);
+		}
+
+		private void addDiamondRadial(int layer, int role, float alphaMul,
+				float angle, float radius, float halfRadial, float halfTangential) {
+			float cos = (float) Math.cos(angle);
+			float sin = (float) Math.sin(angle);
+			float cx = radius * cos;
+			float cz = radius * sin;
+			// 径向 -> 切向为逆时针，CCW 绕序：径向+ -> 切向+ -> 径向- -> 切向-
+			this.addQuad(layer, role, alphaMul,
+					cx + cos * halfRadial, cz + sin * halfRadial,
+					cx - sin * halfTangential, cz + cos * halfTangential,
+					cx - cos * halfRadial, cz - sin * halfRadial,
+					cx + sin * halfTangential, cz - cos * halfTangential);
+		}
+
+		private void addOutwardChevron(int layer, int role, float alphaMul,
+				float angle, float tipRadius, float wingRadius, float wingSpread, float halfWidth) {
+			float cos = (float) Math.cos(angle);
+			float sin = (float) Math.sin(angle);
+			float tipX = tipRadius * cos;
+			float tipZ = tipRadius * sin;
+			float aMinus = angle - wingSpread;
+			float aPlus = angle + wingSpread;
+			float wingAX = wingRadius * (float) Math.cos(aMinus);
+			float wingAZ = wingRadius * (float) Math.sin(aMinus);
+			float wingBX = wingRadius * (float) Math.cos(aPlus);
+			float wingBZ = wingRadius * (float) Math.sin(aPlus);
+			this.addSegment(layer, role, alphaMul, tipX, tipZ, wingAX, wingAZ, halfWidth);
+			this.addSegment(layer, role, alphaMul, tipX, tipZ, wingBX, wingBZ, halfWidth);
+		}
+
+		private void addPolygonEdges(int layer, int role, float alphaMul,
+				int sides, float radius, float rotation, float halfWidth) {
+			if (sides < 2) {
+				return;
+			}
+			float step = TWO_PI / sides;
+			float prevX = radius * (float) Math.cos(rotation);
+			float prevZ = radius * (float) Math.sin(rotation);
+			for (int i = 1; i <= sides; i++) {
+				float angle = rotation + step * i;
+				float x = radius * (float) Math.cos(angle);
+				float z = radius * (float) Math.sin(angle);
+				this.addSegment(layer, role, alphaMul, prevX, prevZ, x, z, halfWidth);
+				prevX = x;
+				prevZ = z;
+			}
 		}
 
 		private float[] finish() {
