@@ -49,8 +49,6 @@ public final class ShockwaveManager {
 	private static final int BLOCKS_PER_TICK = 400;
 	private static final int CHECKS_PER_TICK = 4000;
 	private static final int MAX_CARVERS = 8;
-	private static final int FAIR_SLICE_BLOCKS = 32;
-	private static final int FAIR_SLICE_CHECKS = 256;
 	private static final double PARTICLE_VIEW_RADIUS = 64.0;
 	private static final double MAX_VISUAL_SCALE = PowerSwordItem.MAX_VISUAL_SCALE;
 
@@ -134,16 +132,19 @@ public final class ShockwaveManager {
 	private static void tickCarvers(TickBudget budget) {
 		while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !CARVERS.isEmpty()) {
 			boolean progressed = false;
+			int remainingJobs = CARVERS.size();
 			Iterator<CarverJob> iterator = CARVERS.iterator();
-			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0) {
+			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0 && remainingJobs > 0) {
 				CarverJob job = iterator.next();
+				remainingJobs--;
 				if (job.isDone()) {
 					iterator.remove();
 					continue;
 				}
-				// 时间片轮转：每个 carver 每轮只获得有限配额，避免超长任务饿死其他玩家/维度的任务
-				int sliceChecks = Math.min(budget.checksLeft, FAIR_SLICE_CHECKS);
-				int sliceBlocks = Math.min(budget.blocksLeft, FAIR_SLICE_BLOCKS);
+				// 按剩余任务数动态分配时间片，避免超长任务饿死其他玩家/维度的任务
+				int slicesLeft = remainingJobs + 1;
+				int sliceChecks = Math.max(1, Math.min(budget.checksLeft, budget.checksLeft / slicesLeft));
+				int sliceBlocks = Math.max(1, Math.min(budget.blocksLeft, budget.blocksLeft / slicesLeft));
 				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks);
 				job.update(slice);
 				int checksUsed = sliceChecks - slice.checksLeft;
@@ -279,8 +280,6 @@ public final class ShockwaveManager {
 			}
 
 			if (wave.fullCharge) {
-				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
-				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
 				if (wave.lightningStrikes < MAX_LIGHTNING_STRIKES) {
 					// 在主伤害前结算落雷，避免普通生物被主伤害击杀后跳过落雷；纯视觉避免原版 AoE 误伤
 					LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
@@ -314,6 +313,10 @@ public final class ShockwaveManager {
 				continue;
 			}
 
+			if (wave.fullCharge) {
+				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
+				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
+			}
 			Vec3 horizontal = new Vec3(direction.x, 0.0, direction.z);
 			if (horizontal.lengthSqr() < 1.0E-4) {
 				double yaw = Math.toRadians(wave.caster.getYRot());
@@ -662,14 +665,14 @@ public final class ShockwaveManager {
 							if (chunkBoxMaxZ < aabbMinZ || chunkBoxMinZ > aabbMaxZ) {
 								continue;
 							}
-							// 对 X/Z 外扩后的区块盒做精确射线 slab 相交（保守包含圆柱内的区块，不漏块）
+							// 对 X/Z 与 Y 适中外扩后的区块盒做精确射线 slab 相交（保守包含圆柱内的区块，不漏块）
+							double yExpand = expandXZ;
 							if (!rayBoxRange(origin, direction,
-									chunkBoxMinX - expandXZ, worldMinY, chunkBoxMinZ - expandXZ,
-									chunkBoxMaxX + expandXZ, worldMaxY, chunkBoxMaxZ + expandXZ,
+									chunkBoxMinX - expandXZ, worldMinY - yExpand, chunkBoxMinZ - expandXZ,
+									chunkBoxMaxX + expandXZ, worldMaxY + yExpand, chunkBoxMaxZ + expandXZ,
 									length, tRange)) {
 								continue;
 							}
-							double entryT = Math.max(0.0, tRange[0]);
 							double yA = origin.y + direction.y * tRange[0];
 							double yB = origin.y + direction.y * tRange[1];
 							int candidateMinY = Math.max(minY,
@@ -679,6 +682,34 @@ public final class ShockwaveManager {
 							if (candidateMinY > candidateMaxY) {
 								continue;
 							}
+							// 用未外扩区块盒 + 候选 Y 范围计算投影区间：剔除 origin 后方/通道末端之外的区块，
+							// 并把 entryT 取为该区块投影进入通道的时刻（避免外扩盒把入口提前 width 格）
+							double minProj = Double.POSITIVE_INFINITY;
+							double maxProj = Double.NEGATIVE_INFINITY;
+							double boxMinY = candidateMinY;
+							double boxMaxY = candidateMaxY + 1.0;
+							for (int xi = 0; xi < 2; xi++) {
+								double x = xi == 0 ? chunkBoxMinX : chunkBoxMaxX;
+								for (int yi = 0; yi < 2; yi++) {
+									double y = yi == 0 ? boxMinY : boxMaxY;
+									for (int zi = 0; zi < 2; zi++) {
+										double z = zi == 0 ? chunkBoxMinZ : chunkBoxMaxZ;
+										double t = (x - origin.x) * direction.x
+												+ (y - origin.y) * direction.y
+												+ (z - origin.z) * direction.z;
+										if (t < minProj) {
+											minProj = t;
+										}
+										if (t > maxProj) {
+											maxProj = t;
+										}
+									}
+								}
+							}
+							if (maxProj < 0.0 || minProj > length) {
+								continue;
+							}
+							double entryT = Math.max(0.0, Math.min(length, minProj));
 							if (chunkCache.getChunkNow(cx, cz) == null) {
 								continue;
 							}
@@ -745,10 +776,23 @@ public final class ShockwaveManager {
 					skip = true;
 				}
 				if (!skip) {
-					double distSq = PowerSwordItem.distanceToCylinderSq(
-							x + 0.5, y + 0.5, z + 0.5, origin, direction, length);
-					if (distSq < 0.0 || distSq > widthSq) {
+					double px = x + 0.5 - origin.x;
+					double py = y + 0.5 - origin.y;
+					double pz = z + 0.5 - origin.z;
+					double t = px * direction.x + py * direction.y + pz * direction.z;
+					if (t < 0.0 || t > length) {
 						skip = true;
+					} else {
+						double rx = px - direction.x * t;
+						double ry = py - direction.y * t;
+						double rz = pz - direction.z * t;
+						if (rx * rx + ry * ry + rz * rz > widthSq) {
+							skip = true;
+						} else if (t > frontDistance) {
+							// 方块尚未被波前扫过：保留游标等待，并退还本次等待检查配额（避免空转消耗预算）
+							budget.checksLeft++;
+							return;
+						}
 					}
 				}
 				BlockState state = null;

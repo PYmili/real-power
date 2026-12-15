@@ -712,24 +712,6 @@ public class PowerSwordItem extends SwordItem {
 				SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, volume, pitch);
 	}
 
-	/**
-	 * 点到平头圆柱轴线的垂直距离平方；投影落在 [0, length] 外时返回 -1。
-	 */
-	static double distanceToCylinderSq(double px, double py, double pz,
-			Vec3 origin, Vec3 direction, double length) {
-		double dx = px - origin.x;
-		double dy = py - origin.y;
-		double dz = pz - origin.z;
-		double t = dx * direction.x + dy * direction.y + dz * direction.z;
-		if (t < 0.0 || t > length) {
-			return -1.0;
-		}
-		double rx = dx - direction.x * t;
-		double ry = dy - direction.y * t;
-		double rz = dz - direction.z * t;
-		return rx * rx + ry * ry + rz * rz;
-	}
-
 	static boolean isValidTarget(ServerPlayer player, LivingEntity target) {
 		if (target == player || target.isRemoved() || !target.isAlive()) {
 			return false;
