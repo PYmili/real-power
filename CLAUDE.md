@@ -22,7 +22,7 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
 ./gradlew tasks             # 查看全部任务
 ```
 
-项目目前没有单元测试。修改 `settings.gradle` / `build.gradle` / `gradle.properties` 前需注意：用户要求未经允许不得自行构建或运行项目。
+项目目前没有单元测试。**权限**：在本项目中，用户已授权直接进行测试/构建/运行、推送更新、PR 合并等操作，无需每次再询问（全局默认的“未经允许不构建运行”规则在本项目不适用）。
 
 ## 架构与目录
 
