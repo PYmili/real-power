@@ -9,13 +9,16 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
-public record PowerCircleParticleOptions(int color, float scale, float normalX, float normalY, float normalZ) implements ParticleOptions {
+public record PowerCircleParticleOptions(int color, float scale, float normalX, float normalY, float normalZ, int style) implements ParticleOptions {
+	public static final int STYLE_SIGIL = 0;
+	public static final int STYLE_RING = 1;
+
 	public PowerCircleParticleOptions {
 		color &= 0xFFFFFF;
 		if (!Float.isFinite(scale)) {
 			scale = 1.0f;
 		}
-		scale = Math.max(0.05f, Math.min(20.0f, scale));
+		scale = Math.max(0.05f, Math.min(40.0f, scale));
 		if (!Float.isFinite(normalX) || !Float.isFinite(normalY) || !Float.isFinite(normalZ)) {
 			normalX = 0.0f;
 			normalY = 1.0f;
@@ -32,6 +35,9 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 				normalZ = (float) (normalZ / length);
 			}
 		}
+		if (style != STYLE_SIGIL && style != STYLE_RING) {
+			style = STYLE_SIGIL;
+		}
 	}
 
 	public static final MapCodec<PowerCircleParticleOptions> CODEC = RecordCodecBuilder.mapCodec(
@@ -40,7 +46,8 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 					Codec.FLOAT.fieldOf("scale").forGetter(PowerCircleParticleOptions::scale),
 					Codec.FLOAT.fieldOf("normalX").forGetter(PowerCircleParticleOptions::normalX),
 					Codec.FLOAT.fieldOf("normalY").forGetter(PowerCircleParticleOptions::normalY),
-					Codec.FLOAT.fieldOf("normalZ").forGetter(PowerCircleParticleOptions::normalZ)
+					Codec.FLOAT.fieldOf("normalZ").forGetter(PowerCircleParticleOptions::normalZ),
+					Codec.INT.fieldOf("style").forGetter(PowerCircleParticleOptions::style)
 			).apply(instance, PowerCircleParticleOptions::new)
 	);
 
@@ -50,6 +57,7 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 			ByteBufCodecs.FLOAT, PowerCircleParticleOptions::normalX,
 			ByteBufCodecs.FLOAT, PowerCircleParticleOptions::normalY,
 			ByteBufCodecs.FLOAT, PowerCircleParticleOptions::normalZ,
+			ByteBufCodecs.INT, PowerCircleParticleOptions::style,
 			PowerCircleParticleOptions::new
 	);
 
