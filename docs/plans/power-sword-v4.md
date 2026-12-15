@@ -28,7 +28,7 @@
     - 法阵结构（style 0）：
       1. 外主环 r=1.0（宽发光底层 + 细亮线）+ 内细环 r=0.93
       2. 外环间 48 根径向刻度（每 4 根加粗/加长）
-      3. 符文环 r=0.78：12 枚菱形符文，反向旋转；4 段弧线 r=0.66
+      3. 符文环 r=0.78：12 枚菱形符文，反向旋转；4 段弧线 r=0.66（每 90° 均匀分布，单段弧长 0.55 rad）
       4. 八芒星 {8/3} 折线（glow + 亮线）r=0.58，与符文环反向旋转
       5. 内环 r=0.34 + 两段反向旋转内弧 r=0.28 + 核心环 r=0.11 + 中心菱形
       - 各层独立旋转速度（外环慢速正向、符文反向、星形慢速正向、核心反向），alpha 包络 `sin(progress*pi)`，尺寸轻微脉动
@@ -92,6 +92,11 @@ public record PowerCircleParticleOptions(
 - 生命周期 20 tick；alpha = `sin(progress*pi)`；尺寸随 progress 轻微脉动（约 ±4%）
 - 几何辅助函数统一处理 2D 局部点 → 旋转 + 平面基变换 → 世界偏移 → 顶点输出；实色线条采用四边形，圆环/弧线按分段生成（每段 1 quad）
 - 边界环（style 1）只绘制外双环、内细环与菱形刻度，避免 32.5 格巨型粒子过多 overdraw
+- 研究子代理（Context7 + Tavily + 本地 1.21.4 jar `javap`）确认的约束：
+  - `ParticleEngine` 只渲染 3 个内置类型 + `CUSTOM`，自建 `ParticleRenderType` 不会显示；因此继续使用 `PARTICLE_SHEET_TRANSLUCENT`，不做自定义加法 RenderType（兼顾光影/模组兼容）
+  - 粒子 atlas 为最近邻、无 mipmap，32×32 贴图可用；贴图中心留纯白 alpha=255 区域保证中心 UV 采样为纯白
+  - `translucent_particle` 开启 CULL 与深度写入（LEQUAL）、普通 alpha 混合，`particle.fsh` 对 alpha<0.1 discard；靠相机侧绕序翻转和每层极小法线偏移避免不可见/z-fighting
+  - 单粒子数百 quad 在少量常驻实例下可接受：几何模板在静态初始化时预计算，render 中每层只做一次 sin/cos 与基向量变换，避免每帧对象分配
 
 ### 3.3 指数映射与性能边界
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（40 级蓄力、扣血、半血自动释放、5x 蓄力风力磁场与冻结、前方直线地形破坏、全生物范围伤害、水平与朝向竖直自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
+Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（400 级蓄力、扣血、半血自动释放、5x 蓄力风力磁场与冻结、长度/宽度随等级指数增长的前方直线地形破坏、全生物范围伤害、水平与朝向竖直的程序化多层自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
 
 - Minecraft `1.21.4`，Fabric Loader `0.20.1`，Fabric API `0.119.4+1.21.4`，Java 21（CI 使用 JDK 25 构建）
 - 映射：Mojang 官方映射（`loom.officialMojangMappings()`），因此源码使用 Mojang 命名（如 `ResourceLocation`、`MinecraftServer`）
@@ -31,8 +31,8 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
 - `src/main/java/...`（客户端与服务端共用）
   - `RealPower`：`ModInitializer` 入口，持有 `MOD_ID`、`LOGGER`，提供 `RealPower.id(String)` 生成 `real-power` 命名空间的 `ResourceLocation`，并在 `onInitialize` 调用各注册模块的 `initialize()`
   - `registry/ModItems`、`registry/ModBlocks`、`registry/ModItemGroups`：注册入口。`ModItems.register(name, factory)` 用 `Item.Properties.setId` 注册（1.21.4 必需）；`ModBlocks.register` / `registerWithItem` 注册方块及方块物品；`ModItemGroups` 用于把物品加入原版/自定义物品栏。新增内容写在各自的 `initialize()` 中
-  - `item/PowerSwordItem`：力量之剑核心逻辑（蓄力阶段、扣血、减速修饰符、蓄力风力磁场、直线圆柱地形破坏与线性目标筛选、范围伤害/击退/点燃、落雷、粒子音效、发送震动包）
-  - `particle/ModParticles`、`particle/PowerCircleParticleOptions`：自定义粒子 `real-power:power_circle` 的类型注册与 (color, scale) Codec/StreamCodec
+  - `item/PowerSwordItem`：力量之剑核心逻辑（400 级蓄力与指数级长度/宽度映射、扣血、减速修饰符、蓄力风力磁场与风场边界环、直线圆柱地形破坏与线性目标筛选、范围伤害/击退/点燃、落雷、粒子音效、发送震动包）
+  - `particle/ModParticles`、`particle/PowerCircleParticleOptions`：自定义粒子 `real-power:power_circle` 的类型注册与 6 字段 (color, scale, normalX/Y/Z, style；`STYLE_SIGIL`/`STYLE_RING`) Codec/StreamCodec
   - `network/PowerSwordShakePayload`：S2C 自定义负载（震动等级 + 时长），在 `RealPower.onInitialize` 注册 payload type
   - `mixin/ExampleMixin`：示例 mixin，挂在 `MinecraftServer.loadLevel`
 - `src/client/java/...`（仅客户端）
@@ -40,7 +40,7 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
   - `RealPowerDataGenerator`：`DataGeneratorEntrypoint`，`fabricApi.configureDataGeneration` 在 `build.gradle` 中启用（`client = true`, `modId = "real-power"`），默认输出到 `src/main/generated` 并自动加入资源；已注册模型、en_us/zh_cn 语言、配方、物品标签 Provider
   - `client/datagen/RealPowerModelProvider`、`RealPowerLanguageProvider`、`RealPowerRecipeProvider`、`RealPowerItemTagProvider`：数据生成 Provider（模型 Provider 目前为空，物品模型/定义 JSON 为手写资源；`RealPowerItemTagProvider` 生成 `#minecraft:swords` 标签）
   - `client/shake/ClientShakeState` + `client/mixin/CameraShakeMixin`：接收震动负载并在 `Camera.setup` 末尾叠加相机旋转偏移
-  - `client/particle/PowerCircleParticle`：自定义法阵粒子，在 XZ 平面绘制旋转、淡入淡出的水平四边形并读取 `assets/real-power/particles/power_circle.json` 贴图
+  - `client/particle/PowerCircleParticle`：程序化多层法阵粒子，按任意法线平面用顶点四边形绘制多层同心环、刻度、菱形符文、旋转弧段与八芒星；`assets/real-power/particles/power_circle.json` 指向的 `power_circle.png` 作为柔光底图与中心采样点
   - `client/mixin/ExampleClientMixin`：示例客户端 mixin
 
 ### 1.21.4 API 注意点
