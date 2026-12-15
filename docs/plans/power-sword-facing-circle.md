@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-facing-look`
 > 基线：`main @ a775def`
-> 状态：验收通过（待合并）
+> 状态：验收通过（待合并；PR #7）
 > 结果：`docs/reports/power-sword-facing-circle.md`
 
 ## 1. 目标
@@ -33,4 +33,5 @@
 - [x] 朝向法阵法线 = 完整 3D `-look`，随俯仰与偏航旋转，不再固定竖直/仅水平朝向
 - [x] 圆心位于视线前方 1.5 格（eye + look*1.5），法阵始终面向玩家
 - [x] 保留 scale/颜色/样式/观察者发包/地面法阵/WindRing 逻辑
-- [ ] 构建通过；冒烟通过（视环境）；独立审查通过；CI 通过并合并
+- [x] 构建通过；冒烟通过；独立审查无剩余 blocker/major
+- [ ] CI 通过并合并（进行中）
