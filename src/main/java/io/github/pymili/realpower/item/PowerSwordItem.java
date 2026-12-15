@@ -196,7 +196,7 @@ public class PowerSwordItem extends SwordItem {
 		}
 		applyAreaDamage(serverLevel, player, stage, targets, direction);
 		destroyTerrain(serverLevel, player, origin, direction, length, width);
-		sendShake(serverLevel, player, stage, length);
+		sendShake(serverLevel, player, stage, Math.min(32.0, length + 16.0));
 		spawnReleaseParticles(serverLevel, stage, origin, direction, length, width);
 		playReleaseSounds(serverLevel, player, stage);
 		return true;
@@ -282,12 +282,13 @@ public class PowerSwordItem extends SwordItem {
 		int particleInterval = ticks > MAX_CHARGE_TICKS ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
 		int soundInterval = ticks > MAX_CHARGE_TICKS ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
 		if (ticks % particleInterval == 0) {
-			spawnChargeParticles(level, player, chargeTicks, stage);
+			spawnChargeParticles(level, player, ticks, stage);
 		}
 		if (ticks > 0 && ticks % soundInterval == 0) {
 			playChargeSound(level, player, chargeTicks, stage);
 		}
-		if (ticks > 0 && ticks % WIND_SOUND_INTERVAL == 0) {
+		int windSoundInterval = ticks > MAX_CHARGE_TICKS ? WIND_SOUND_INTERVAL * 2 : WIND_SOUND_INTERVAL;
+		if (ticks > 0 && ticks % windSoundInterval == 0) {
 			playWindSound(level, player, chargeTicks, stage);
 		}
 	}
@@ -326,7 +327,7 @@ public class PowerSwordItem extends SwordItem {
 	private static void spawnChargeCircle(ServerLevel level, ServerPlayer player, int stage) {
 		float scale = 1.6f + stage * 0.5f;
 		level.sendParticles(new PowerCircleParticleOptions(STAGE_COLORS[stage], scale),
-				player.getX(), Math.floor(player.getY()) + 0.06, player.getZ(),
+				player.getX(), player.getY() + 0.04, player.getZ(),
 				1, 0.0, 0.0, 0.0, 0.0);
 	}
 
@@ -338,6 +339,7 @@ public class PowerSwordItem extends SwordItem {
 		Vec3 playerPos = player.position();
 		double yaw = Math.toRadians(player.getYRot());
 		Vec3 yawDirection = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
+		int affected = 0;
 
 		for (LivingEntity target : level.getEntitiesOfClass(
 				LivingEntity.class,
@@ -352,6 +354,10 @@ public class PowerSwordItem extends SwordItem {
 			if (distSq > radiusSq) {
 				continue;
 			}
+			if (affected >= 64) {
+				break;
+			}
+			affected++;
 			double dist = Math.sqrt(distSq);
 			double strength = baseStrength * (1.0 - 0.5 * (dist / radius));
 			double resistance = Mth.clamp(
@@ -396,6 +402,13 @@ public class PowerSwordItem extends SwordItem {
 		if (target instanceof Player) {
 			return false;
 		}
+		// 不吹动玩家自己或他人正在骑乘的坐骑/载具，也不吹动乘客
+		if (player.getVehicle() == target || target.isPassenger() || target.getVehicle() != null) {
+			return false;
+		}
+		if (target.getControllingPassenger() instanceof Player) {
+			return false;
+		}
 		if (target instanceof ArmorStand) {
 			return false;
 		}
@@ -411,10 +424,15 @@ public class PowerSwordItem extends SwordItem {
 		if (target instanceof TamableAnimal tamable && tamable.isTame()) {
 			return false;
 		}
+		// 与攻击目标一致：只吹开敌对/中立生物，不吹散农场被动动物
+		if (target instanceof AgeableMob && !(target instanceof Enemy) && !(target instanceof NeutralMob)) {
+			return false;
+		}
 		return true;
 	}
 
-	private static void spawnChargeParticles(ServerLevel level, ServerPlayer player, int chargeTicks, int stage) {
+	private static void spawnChargeParticles(ServerLevel level, ServerPlayer player, int ticks, int stage) {
+		int chargeTicks = Math.min(ticks, MAX_CHARGE_TICKS);
 		Vec3 pos = player.position();
 		double progress = chargeTicks / (double) MAX_CHARGE_TICKS;
 		double orbitRadius = 2.1 - 1.2 * progress;
@@ -424,10 +442,10 @@ public class PowerSwordItem extends SwordItem {
 		// 向玩家汇聚的螺旋粒子
 		int spiralPoints = 2 + stage;
 		for (int i = 0; i < spiralPoints; i++) {
-			double angle = chargeTicks * 0.35 + i * (Math.PI * 2.0 / spiralPoints);
+			double angle = ticks * 0.35 + i * (Math.PI * 2.0 / spiralPoints);
 			double x = pos.x + Math.cos(angle) * orbitRadius;
 			double z = pos.z + Math.sin(angle) * orbitRadius;
-			double y = pos.y + 0.3 + (i % 3) * 0.55 + 0.15 * Math.sin(chargeTicks * 0.25 + i);
+			double y = pos.y + 0.3 + (i % 3) * 0.55 + 0.15 * Math.sin(ticks * 0.25 + i);
 			level.sendParticles(dust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 		}
 
@@ -454,14 +472,14 @@ public class PowerSwordItem extends SwordItem {
 
 		// 风场环绕气流：沿磁场半径分布的尘埃/风粒子，随阶段增强
 		double windRadius = 4.5 + 0.5 * stage;
-		int windPoints = 4 + stage * 2;
+		int windPoints = 3 + stage;
 		DustParticleOptions windDust = new DustParticleOptions(
 				stage >= 3 ? 0xB8F4FF : 0xE6FBFF, 0.8f + stage * 0.15f);
 		for (int i = 0; i < windPoints; i++) {
-			double angle = chargeTicks * 0.12 + i * (Math.PI * 2.0 / windPoints);
+			double angle = ticks * 0.12 + i * (Math.PI * 2.0 / windPoints);
 			double x = pos.x + Math.cos(angle) * windRadius;
 			double z = pos.z + Math.sin(angle) * windRadius;
-			double y = pos.y + 0.2 + ((i + chargeTicks) & 3) * 0.45;
+			double y = pos.y + 0.2 + ((i + ticks) & 3) * 0.45;
 			level.sendParticles(windDust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 		}
 		if (stage >= 1) {
@@ -504,9 +522,7 @@ public class PowerSwordItem extends SwordItem {
 	private static List<LivingEntity> findTargets(ServerLevel level, ServerPlayer player,
 			Vec3 origin, Vec3 direction, double length, double width) {
 		Vec3 end = origin.add(direction.scale(length));
-		AABB box = new AABB(origin, end).inflate(width + 1.0);
-		double maxDist = width + 0.5;
-		double maxDistSq = maxDist * maxDist;
+		AABB box = new AABB(origin, end).inflate(width + 2.0);
 		List<LivingEntity> targets = new ArrayList<>();
 		for (LivingEntity target : level.getEntitiesOfClass(
 				LivingEntity.class,
@@ -516,22 +532,39 @@ public class PowerSwordItem extends SwordItem {
 			if (!target.isAlive() || target.isRemoved()) {
 				continue;
 			}
-			Vec3 targetPos = target.position();
-			double distSq = distanceToSegmentSq(
-					targetPos.x, targetPos.y, targetPos.z, origin, direction, length);
-			if (distSq <= maxDistSq) {
+			Vec3 center = target.getBoundingBox().getCenter();
+			double dx = center.x - origin.x;
+			double dy = center.y - origin.y;
+			double dz = center.z - origin.z;
+			// 直线通道为平头圆柱：投影必须在 [0, length] 内，不做端帽半球
+			double t = dx * direction.x + dy * direction.y + dz * direction.z;
+			if (t < 0.0 || t > length) {
+				continue;
+			}
+			double rx = dx - direction.x * t;
+			double ry = dy - direction.y * t;
+			double rz = dz - direction.z * t;
+			double perpSq = rx * rx + ry * ry + rz * rz;
+			double maxDist = width + Math.max(target.getBbWidth(), target.getBbHeight()) * 0.5;
+			if (perpSq <= maxDist * maxDist) {
 				targets.add(target);
 			}
 		}
 		return targets;
 	}
 
-	private static double distanceToSegmentSq(double px, double py, double pz,
+	/**
+	 * 点到平头圆柱轴线的垂直距离平方；投影落在 [0, length] 外时返回 -1。
+	 */
+	private static double distanceToCylinderSq(double px, double py, double pz,
 			Vec3 origin, Vec3 direction, double length) {
 		double dx = px - origin.x;
 		double dy = py - origin.y;
 		double dz = pz - origin.z;
-		double t = Mth.clamp(dx * direction.x + dy * direction.y + dz * direction.z, 0.0, length);
+		double t = dx * direction.x + dy * direction.y + dz * direction.z;
+		if (t < 0.0 || t > length) {
+			return -1.0;
+		}
 		double rx = dx - direction.x * t;
 		double ry = dy - direction.y * t;
 		double rz = dz - direction.z * t;
@@ -657,9 +690,9 @@ public class PowerSwordItem extends SwordItem {
 						continue;
 					}
 
-					double distSq = distanceToSegmentSq(
+					double distSq = distanceToCylinderSq(
 							x + 0.5, y + 0.5, z + 0.5, origin, direction, length);
-					if (distSq > widthSq) {
+					if (distSq < 0.0 || distSq > widthSq) {
 						continue;
 					}
 
@@ -736,7 +769,7 @@ public class PowerSwordItem extends SwordItem {
 		int shakeLevel = Math.min(4, stage + 1);
 		int durationTicks = 6 + stage * 2;
 		PowerSwordShakePayload payload = new PowerSwordShakePayload(shakeLevel, durationTicks);
-		for (ServerPlayer nearby : PlayerLookup.around(level, player.position(), radius + 16.0)) {
+		for (ServerPlayer nearby : PlayerLookup.around(level, player.position(), radius)) {
 			ServerPlayNetworking.send(nearby, payload);
 		}
 	}
@@ -764,14 +797,16 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		// 沿直线通道每隔约 3 格生成法阵、能量环与展开粒子
-		int segments = Math.max(1, Mth.floor(length / 3.0 + 0.5));
-		int ringPoints = 10 + stage * 3;
+		int segments = Math.max(1, Mth.floor(length / 4.0 + 0.5));
+		int ringPoints = 8 + stage * 2;
 		double ringRadius = width * 0.85;
 		for (int i = 0; i <= segments; i++) {
 			double t = length * i / segments;
 			Vec3 p = origin.add(direction.scale(t));
-			level.sendParticles(new PowerCircleParticleOptions(color, circleScale),
-					p.x, p.y + 0.06, p.z, 1, 0.0, 0.0, 0.0, 0.0);
+			if (Math.abs(direction.y) <= 0.7) {
+				level.sendParticles(new PowerCircleParticleOptions(color, circleScale),
+						p.x, p.y + 0.04, p.z, 1, 0.0, 0.0, 0.0, 0.0);
+			}
 
 			for (int j = 0; j < ringPoints; j++) {
 				double angle = Math.PI * 2.0 * j / ringPoints + t * 0.5;

@@ -22,16 +22,18 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	public PowerCircleParticle(ClientLevel level, double x, double y, double z,
 			PowerCircleParticleOptions options, SpriteSet sprites) {
 		super(level, x, y, z);
-		this.radius = Math.max(options.scale(), 0.0f);
+		float safeScale = Float.isFinite(options.scale()) ? options.scale() : 1.0f;
+		this.radius = Math.max(0.05f, Math.min(16.0f, safeScale));
 		this.lifetime = LIFETIME_TICKS;
 		this.friction = 1.0f;
 		this.gravity = 0.0f;
 		this.xd = 0.0;
 		this.yd = 0.0;
 		this.zd = 0.0;
-		this.quadSize = Math.max(options.scale(), 0.0f);
-		this.rotationSpeed = (this.random.nextBoolean() ? 1.0f : -1.0f) * 0.08f;
-		this.rotationOffset = this.random.nextFloat() * Mth.TWO_PI;
+		this.quadSize = this.radius;
+		// 固定转向 + 由位置决定的相位，保证所有客户端与叠层法阵旋转一致
+		this.rotationSpeed = 0.08f;
+		this.rotationOffset = (float) ((x * 1.7 + z * 2.3) % Mth.TWO_PI);
 
 		int color = options.color();
 		this.setColor(
