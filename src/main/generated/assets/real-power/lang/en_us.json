@@ -1,4 +1,7 @@
 {
+  "death.attack.power_sword_backlash": "%1$s was consumed by the Power Sword's Backlash",
+  "death.attack.power_sword_backlash.item": "%1$s was consumed by the Power Sword's Backlash from %2$s using %3$s",
+  "death.attack.power_sword_backlash.player": "%1$s was consumed by the Power Sword's Backlash while trying to escape %2$s",
   "effect.real-power.frozen": "Frozen",
   "item.real-power.power_sword": "Power Sword",
   "tooltip.real-power.power_sword": "Hold right-click to charge and unleash ruin at the cost of your life"

@@ -1009,16 +1009,21 @@ def build_display(boxes):
     ground_t = centered_translation(ground_rotation, ground_scale, (0.0, 0.0, 0.0))
     ground_t[1] = round(-ground_scale * (min_y - PIVOT[1]) - 4.0 * ground_scale, 3)
 
+    # Third person: the client mixin poses both arms on the grip in front of the chest
+    # (two-handed knight stance); these values were solved offline against that pose so
+    # the grip sits between the two hands with the blade pointing forward/up.
     third_scale = 0.68
+    third_rotation_right = [-4, -98, 94]
+    third_translation_right = [-4.63, 4.09, -9.67]
+    third_rotation_left = [-4, 98, -94]
+    third_translation_left = [4.63, 4.09, -9.67]
+
     first_scale = 0.50
-    third_rot = [0, -90, 55]
     first_rot = [0, -90, 25]
-    third_right_eff = hand_translation(third_rot, (0.0, 4.0, 0.5), 0.85, third_scale)
-    third_left_eff = hand_translation(third_rot, (0.0, 4.0, 0.5), 0.85, third_scale)
     first_right_eff = hand_translation(first_rot, (1.13, 3.2, 1.13), 0.68, first_scale)
     # ItemTransform.apply(left=true) negates rotation.y/z and translation.x, so the
-    # effective left-hand rotation equals third_rot/first_rot and the effective
-    # vanilla translation is [-1.13, 3.2, 1.13] for the first person.
+    # effective left-hand rotation equals first_rot and the effective vanilla
+    # translation is [-1.13, 3.2, 1.13] for the first person.
     first_left_eff = hand_translation(first_rot, (-1.13, 3.2, 1.13), 0.68, first_scale)
 
     def to_left_json(t_eff):
@@ -1027,13 +1032,13 @@ def build_display(boxes):
 
     return {
         "thirdperson_righthand": {
-            "rotation": third_rot,
-            "translation": third_right_eff,
+            "rotation": third_rotation_right,
+            "translation": third_translation_right,
             "scale": [third_scale, third_scale, third_scale],
         },
         "thirdperson_lefthand": {
-            "rotation": [0, 90, -55],
-            "translation": to_left_json(third_left_eff),
+            "rotation": third_rotation_left,
+            "translation": third_translation_left,
             "scale": [third_scale, third_scale, third_scale],
         },
         "firstperson_righthand": {

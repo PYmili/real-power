@@ -3,6 +3,7 @@ package io.github.pymili.realpower.item;
 import io.github.pymili.realpower.RealPower;
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
 import io.github.pymili.realpower.particle.PowerCircleParticleOptions;
+import io.github.pymili.realpower.registry.ModDamageTypes;
 import io.github.pymili.realpower.registry.ModEffects;
 import io.github.pymili.realpower.registry.ModItems;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -56,17 +57,27 @@ public class PowerSwordItem extends SwordItem {
 
 	private static final int MAX_CHARGE_TICKS = 100;
 	private static final int MIN_RELEASE_TICKS = 20;
-	// 仅作为 20..100 tick -> 1..400 级的指数增长速度参考，不再是等级上限
+	// 1..400 级对应长度/宽度/伤害的 progress 基准；400 级以上继续按 progress 增长，无等级上限
 	private static final int MAX_CHARGE_LEVELS = 400;
 	private static final int COOLDOWN_TICKS = 60;
+
+	// 累计蓄力时间 T(n) = 20 + x + floor(x*(x-1)/400)，x = n-1：每级耗时随等级递增
+	private static final long LEVEL_CURVE_DENOMINATOR = 400L;
+
+	// 反噬：每 2 秒造成一次真实伤害，随蓄力进度指数增强（400 级 0.5 HP/次，800 级 1.0 HP/次）
+	private static final int BACKLASH_INTERVAL = 40;
+	private static final double BACKLASH_BASE_DAMAGE = 0.25;
+	private static final double BACKLASH_GROWTH_BASE = 2.0;
+
+	// 冲击波伤害：20 * 5^progress（400 级 = 100，800 级约 502），极端等级饱和为有限值
+	private static final double SHOCKWAVE_DAMAGE_BASE = 5.0;
+	private static final float MAX_SATURATED_DAMAGE = 1.0E30f;
 
 	// 视觉粒子 scale 上限（Options 同步为 64）
 	static final double MAX_VISUAL_SCALE = 64.0;
 	private static final double CHARGE_PARTICLE_VIEW_RADIUS = 64.0;
 	private static final double FACING_CIRCLE_DISTANCE = 1.5;
 
-	private static final int HEALTH_DRAIN_INTERVAL = 20;
-	private static final float HEALTH_DRAIN_AMOUNT = 2.0f;
 	private static final int PARTICLE_INTERVAL = 2;
 	private static final int CHARGE_SOUND_INTERVAL = 10;
 	private static final int WIND_SOUND_INTERVAL = 15;
@@ -114,7 +125,8 @@ public class PowerSwordItem extends SwordItem {
 
 	@Override
 	public ItemUseAnimation getUseAnimation(ItemStack stack) {
-		return ItemUseAnimation.BOW;
+		// 不使用 BOW 拉弓姿势：双手持剑姿态由客户端 mixin 接管
+		return ItemUseAnimation.NONE;
 	}
 
 	@Override
@@ -271,16 +283,22 @@ public class PowerSwordItem extends SwordItem {
 			spawnWindBoundaryCircle(level, player, tier);
 		}
 
-		if (!player.isCreative() && ticks > 0 && ticks % HEALTH_DRAIN_INTERVAL == 0) {
-			float health = player.getHealth();
-			if (health > 1.0f) {
-				player.setHealth(Math.max(1.0f, health - HEALTH_DRAIN_AMOUNT));
+		boolean survival = !player.isCreative() && !player.isSpectator();
+		// 蓄力反噬：真实伤害事件（自定义伤害类型），每 2 秒随蓄力进度递增
+		if (survival && ticks >= MIN_RELEASE_TICKS && ticks % BACKLASH_INTERVAL == 0) {
+			applyBacklash(player, chargeLevel);
+			if (!player.isAlive()) {
+				removeChargeSlow(player);
+				CHARGE_SOURCE_SLOT.remove(player.getUUID());
+				if (player.isUsingItem()) {
+					player.stopUsingItem();
+				}
+				return;
 			}
 		}
 
-		// 生存/冒险模式蓄力至 1 点生命时自动释放，避免扣血致死
-		if (!player.isCreative() && !player.isSpectator()
-				&& ticks >= MIN_RELEASE_TICKS && player.getHealth() <= 1.0f) {
+		// 生存/冒险模式蓄力至 1 点生命时自动释放（反噬致死在上面单独处理）
+		if (survival && ticks >= MIN_RELEASE_TICKS && player.getHealth() <= 1.0f + 1.0E-4f) {
 			ItemStack stack = player.getUseItem();
 			performRelease(player, stack, ticks);
 			removeChargeSlow(player);
@@ -307,20 +325,35 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
+	/**
+	 * 到达指定蓄力等级的累计 tick：T(n) = 20 + x + floor(x*(x-1)/400)，x = n-1。
+	 * 每级所需时间随等级近似线性增长，高等级蓄力明显更久。
+	 */
+	static long chargeTicksForLevel(long level) {
+		if (level <= 1L) {
+			return MIN_RELEASE_TICKS;
+		}
+		long clampedLevel = Math.min(level, Integer.MAX_VALUE);
+		long x = clampedLevel - 1L;
+		// x <= 2_147_483_646，x*(x-1) 在 long 范围内安全
+		return (long) MIN_RELEASE_TICKS + x + (x * (x - 1L)) / LEVEL_CURVE_DENOMINATOR;
+	}
+
 	private static int levelFor(long chargeTicks) {
 		if (chargeTicks < MIN_RELEASE_TICKS) {
 			return 0;
 		}
-		long delta = chargeTicks - MIN_RELEASE_TICKS;
-		long growthSpan = MAX_CHARGE_TICKS - MIN_RELEASE_TICKS;
-		long levelSpan = MAX_CHARGE_LEVELS - 1L;
-		// 饱和到 Integer.MAX_VALUE，避免极大蓄力 tick 在乘法/取整时溢出
-		long saturationDelta = (long) (Integer.MAX_VALUE - 1) * growthSpan / levelSpan;
-		if (delta > saturationDelta) {
-			return Integer.MAX_VALUE;
+		long low = 1L;
+		long high = Integer.MAX_VALUE;
+		while (low < high) {
+			long mid = (low + high + 1L) >>> 1;
+			if (chargeTicksForLevel(mid) <= chargeTicks) {
+				low = mid;
+			} else {
+				high = mid - 1L;
+			}
 		}
-		long level = 1L + delta * levelSpan / growthSpan;
-		return (int) Math.min(Integer.MAX_VALUE, level);
+		return (int) low;
 	}
 
 	private static long stageFor(long level) {
@@ -352,7 +385,37 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static float damageFor(long level) {
-		return (float) (20.0 + 80.0 * ((double) Math.max(1L, level) - 1.0) / (double) (MAX_CHARGE_LEVELS - 1));
+		double progress = (double) (Math.max(1L, level) - 1L) / (double) (MAX_CHARGE_LEVELS - 1);
+		double raw = 20.0 * Math.pow(SHOCKWAVE_DAMAGE_BASE, progress);
+		return saturateDamage(raw);
+	}
+
+	private static float backlashDamageFor(long level) {
+		double progress = (double) (Math.max(1L, level) - 1L) / (double) (MAX_CHARGE_LEVELS - 1);
+		double raw = BACKLASH_BASE_DAMAGE * Math.pow(BACKLASH_GROWTH_BASE, progress);
+		return saturateDamage(raw);
+	}
+
+	private static float saturateDamage(double raw) {
+		if (!Double.isFinite(raw) || raw >= MAX_SATURATED_DAMAGE) {
+			return MAX_SATURATED_DAMAGE;
+		}
+		return raw <= 0.0 ? 0.0f : (float) raw;
+	}
+
+	private static void applyBacklash(ServerPlayer player, long chargeLevel) {
+		if (player.isCreative() || player.isSpectator() || !player.isAlive()) {
+			return;
+		}
+		float amount = backlashDamageFor(chargeLevel);
+		if (!(amount > 0.0f) || !Float.isFinite(amount)) {
+			return;
+		}
+		ServerLevel level = player.serverLevel();
+		// 清零无敌帧：保证反噬不被其它伤害的无敌帧吞掉，且不把 0.5s 无敌帧送给玩家
+		player.invulnerableTime = 0;
+		player.hurtServer(level, ModDamageTypes.powerSwordBacklash(level), amount);
+		player.invulnerableTime = 0;
 	}
 
 	private record BurstGeometry(double length, double width) {
