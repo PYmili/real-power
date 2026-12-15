@@ -2,7 +2,7 @@
 
 > 分支：`fix/power-sword-v5-carve-order`
 > 基线：`main @ ec35b31`
-> 状态：验收通过（待合并）
+> 状态：已合并（merge commit `b7c457a`，PR #6）
 > 结果：`docs/reports/power-sword-v5-carving-fix.md`
 
 ## 1. 问题
@@ -63,4 +63,4 @@
 - [x] 吞吐提升：块预算 3000/tick、解析扫描 + 空气 section 跳段、独立每任务 3ms 时间片 + 轮转公平
 - [x] 原有安全过滤/预算公平性/carver 上限/断线停服清理保持
 - [x] 构建与客户端冒烟通过；独立审查无剩余 blocker/major
-- [ ] 报告入库、CI 通过并合并（进行中）
+- [x] 报告入库、CI 通过并合并

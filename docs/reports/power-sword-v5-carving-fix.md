@@ -3,7 +3,8 @@
 - 分支：`fix/power-sword-v5-carve-order`
 - PR：#6 https://github.com/PYmili/real-power/pull/6
 - 基线：`main @ ec35b31`
-- 提交：计划 `3639366`、初版排序修复 `b1690b2`、解析列/延迟队列/自适应预算优化 `aa475de`、公平时间片修复（本次）
+- 提交：计划 `3639366`、初版排序修复 `b1690b2`、解析列/延迟队列/自适应预算优化 `aa475de`、公平时间片修复 `cdcc953`、审查确认 `c3274a8`
+- 合并提交：`b7c457a`（PR #6，2026-12-15）
 - 计划：`docs/plans/power-sword-v5-carving-fix.md`
 
 ## 1. 问题与根因
@@ -104,4 +105,9 @@
 - [x] 原有安全过滤/预算公平性/carver 上限/断线停服清理保持
 - [x] 构建与客户端冒烟通过
 - [x] 独立审查无剩余 blocker/major
-- [ ] 报告入库、CI 通过并合并（待完成）
+- [x] 报告入库、CI 通过并合并
+
+## 5. CI 门禁
+
+- 提交 `c3274a8` 的 GitHub Actions `build`（push 与 pull_request 各一条）均为 `success`。
+- PR #6 合并提交：`b7c457a`（`state=closed merged=true`）。
