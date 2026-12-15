@@ -3,7 +3,8 @@
 - 分支：`feat/power-sword-v2`
 - PR：#2 https://github.com/PYmili/real-power/pull/2
 - 基线：`main @ 9c5937d`
-- 功能提交：`2af5579` + 审查修复 `81bd037` + 复核补充修复（待合并提交）
+- 功能提交：`2af5579` + 审查修复 `81bd037` + 复核补充修复 `c120e62`
+- 合并提交：`bb0d7b1`（PR #2，2026-12-15）
 - 计划：`docs/plans/power-sword-v2.md`
 
 ## 1. 交付内容
@@ -57,6 +58,11 @@
 | minor | 未安装模组的客户端收到自定义粒子包会解码失败 | README 明确多人游戏服务端与所有客户端需安装本模组 |
 
 复核结果：三位审查代理复核后均确认 **无剩余阻断项，可合并**。
+
+## 3.1 CI 门禁结果
+
+- GitHub Actions `build` workflow（push 与 pull_request 各一条）均为 `success`。
+- 复核补充修复：空 SpriteSet 增加 null 列表判断；实体查询盒 inflate 扩到 `width + 8.0` 以覆盖末影龙/巨人等大体积实体；修复后重新 `./gradlew build` 并通过 `./gradlew runClient` 启动冒烟（无异常）。
 
 ## 4. 验收结果
 
