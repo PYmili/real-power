@@ -38,12 +38,12 @@
 
 - 新包 `effect/FrozenEffect.java` 与 `registry/ModEffects.java`：
   - `public static final Holder<MobEffect> FROZEN = Registry.registerForHolder(BuiltInRegistries.MOB_EFFECT, RealPower.id("frozen"), new FrozenEffect());`
-  - `FrozenEffect extends MobEffect`：`MobEffectCategory.HARMFUL`，颜色冰蓝（如 `0x7FD8FF`）
+  - `FrozenEffect extends MobEffect`：`MobEffectCategory.HARMFUL`，颜色冰蓝（如 `0x7FD8FF`），构造器带 `DustParticleOptions(0x9FE8FF, 0.8f)` 冰蓝粒子以便视觉可辨
   - 属性修饰符（构造函数链式 `addAttributeModifier`）：
     - `Attributes.MOVEMENT_SPEED`：`RealPower.id("frozen_slow")`，`-0.70`，`ADD_MULTIPLIED_TOTAL`（约 70% 强减速）
     - `Attributes.JUMP_STRENGTH`：`RealPower.id("frozen_no_jump")`，`-1.0`，`ADD_VALUE`（使普通跳跃强度归 0；原版 `RangedAttribute` 最小 0 会夹取）
   - 重写 `shouldApplyEffectTickThisTick(int duration, int amplifier)` 返回 `true`；重写 `applyEffectTick(ServerLevel level, LivingEntity entity, int amplifier)`：
-    - 若目标有 `MobEffects.JUMP`（跳跃提升）则通过 `level.getServer().execute(...)` 延迟移除（不在 `tickEffects` 迭代 `activeEffects` 时直接改集合，避免 CME；仅当仍带冰封时移除），防止 `getJumpBoostPower()` 绕过跳跃强度=0
+    - 若目标有 `MobEffects.JUMP`（跳跃提升）则加入静态待处理集合，由 `ModEffects.initialize()` 注册的 `END_SERVER_TICK` 回调统一移除（不在 `tickEffects` 迭代 `activeEffects` 时直接改集合，避免 CME；仅当仍带冰封时移除），防止 `getJumpBoostPower()` 绕过跳跃强度=0
     - 若 `entity.canFreeze()` 且当前冻结刻度低于 `required - 1`，设置 `setTicksFrozen(Math.max(1, required - 1))`：保持接近完全冻结的视觉，同时始终低于完全冻结阈值，避免触发原版无归属冻结伤害（满足「无持续伤害」）
     - 返回 `true`（返回 false 会被移除）
   - 不附加伤害（不触发原版 freeze 伤害）
@@ -180,7 +180,7 @@
 | 无上限指数尺寸超出内存/时间 | 几何按世界边界/高度封顶；波前时长 ≤40 tick；伤害遍历已加载实体；carver 只用玩家视距内已加载区块 + 每 tick 固定扫描/破坏预算 |
 | 已加载区块无公开全量枚举 API | 用各在线玩家 `viewDistance` 范围 + `ServerChunkCache.getChunkNow/hasChunk` 收集候选，再按通道几何筛选；文档注明未覆盖无玩家的强制加载区块 |
 | 波前伤害重复命中/漏判 | 波前区间用实体半径扩展相交判定，`UUID` 去重；首 tick 处理 at 0 段；结束前清除状态 |
-| 自定义效果触发原版冻结伤害 / 跳跃提升绕过 / CME | 冻结刻度保持 `required - 1` 避免 `isFullyFrozen` 触发原版 freeze 伤害；通过服务器任务队列延迟移除 `MobEffects.JUMP` 避免 tickEffects 迭代 CME；使用 `ADD_MULTIPLIED_TOTAL`/`ADD_VALUE` |
+| 自定义效果触发原版冻结伤害 / 跳跃提升绕过 / CME | 冻结刻度保持 `required - 1` 避免 `isFullyFrozen` 触发原版 freeze 伤害；通过 `END_SERVER_TICK` 静态队列统一移除 `MobEffects.JUMP` 避免 tickEffects 迭代 CME；构造器带冰蓝 `DustParticleOptions` 粒子、使用 `ADD_MULTIPLIED_TOTAL`/`ADD_VALUE` |
 | 流式 carver 漏块/超前破坏/顺序错误/饥饿 | 外扩盒 slab 保守包含 + 未外扩盒投影剔除与 entryT；扫描时 `t > frontDistance` 暂停；预算按剩余任务数动态时间片轮转；限制最多 8 个 carver，同一玩家新释放替换旧 carver |
 | 超出 32 格粒子不可见 | 所有蓄力/波前粒子走观察者筛选 + `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发包 |
 | 视觉 scale 64 过绘/性能 | 波前每 tick 1 个 style2，最多 20 并发；法阵模板 ~500 quad 可接受；overdraw 由审查评估 |

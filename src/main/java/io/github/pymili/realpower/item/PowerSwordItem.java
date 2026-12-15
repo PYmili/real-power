@@ -399,7 +399,7 @@ public class PowerSwordItem extends SwordItem {
 		double maxY = serverLevel.getMaxY() + 1.0;
 		if (origin.x < minX || origin.x > maxX
 				|| origin.z < minZ || origin.z > maxZ
-				|| origin.y < minY - 1.0 || origin.y > maxY + 1.0) {
+				|| origin.y < minY - 4.0 || origin.y > maxY + 4.0) {
 			return 0.0;
 		}
 		double clampedY = Math.max(minY, Math.min(maxY, origin.y));
