@@ -6,6 +6,7 @@ import io.github.pymili.realpower.registry.ModItems;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -73,8 +74,13 @@ public abstract class ItemInHandRendererMixin {
 			poseStack.popPose();
 		}
 
-		// 剑移到屏幕中央、略微倾斜，保留原版挥砍变换
+		// 剑移到屏幕中央、略微倾斜，保留原版挥砍位移与攻击变换
 		poseStack.pushPose();
+		float swingSqrt = Mth.sqrt(swingProgress);
+		float swingX = -0.4F * swingSqrt * Mth.sin(swingProgress * (float) Math.PI);
+		float swingY = 0.2F * swingSqrt * Mth.sin(swingProgress * (float) Math.PI * 2.0F);
+		float swingZ = -0.2F * Mth.sin(swingProgress * (float) Math.PI);
+		poseStack.translate(sign * swingX, swingY, swingZ);
 		invoker.realpower$applyItemArmTransform(poseStack, mainArm, equipProgress);
 		invoker.realpower$applyItemArmAttackTransform(poseStack, mainArm, swingProgress);
 		poseStack.translate(-sign * 0.42F, 0.08F, 0.02F);

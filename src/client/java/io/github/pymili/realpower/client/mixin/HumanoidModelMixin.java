@@ -58,5 +58,10 @@ public abstract class HumanoidModelMixin {
 			sword.xRot += -0.6283F;
 			support.xRot += -0.6283F;
 		}
+		if (state.isCrouching) {
+			// 抵消原版潜行在 setupAttackAnimation 之后追加的 +0.4 xRot，保持双手交汇
+			sword.xRot -= 0.4F;
+			support.xRot -= 0.4F;
+		}
 	}
 }

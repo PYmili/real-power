@@ -6,6 +6,7 @@
 		"CameraShakeMixin",
 		"ExampleClientMixin",
 		"HumanoidModelMixin",
+		"ItemInHandLayerMixin",
 		"ItemInHandRendererInvoker",
 		"ItemInHandRendererMixin",
 		"PlayerItemInHandLayerMixin",

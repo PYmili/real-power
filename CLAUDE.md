@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（无上限蓄力、扣血、半格（1 点生命）自动释放、5x 蓄力风力磁场、自定义「冰封」效果、长度/宽度按世界边界封顶的指数级增长、波前推进冲击波、流式地形破坏、全生物范围伤害、三档程序化多层自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
+Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pymili.realpower`），中文名《真正的力量》，目标是添加充满力量感、足以毁灭世界的工具或机制。目前实现了第一件武器「力量之剑 / Power Sword」（无上限递增耗时蓄力、自定义真实伤害反噬【力量之剑的反噬】、可致死并保留半格（1 点生命）自动释放、5x 蓄力风力磁场、自定义「冰封」效果、长度/宽度按世界边界封顶的指数级增长、波前推进冲击波、流式地形破坏、全生物范围伤害、三档程序化多层自定义法阵粒子、原版粒子音效、落雷、客户端屏幕震动）。
 
 - Minecraft `1.21.4`，Fabric Loader `0.20.1`，Fabric API `0.119.4+1.21.4`，Java 21（CI 使用 JDK 25 构建）
 - 映射：Mojang 官方映射（`loom.officialMojangMappings()`），因此源码使用 Mojang 命名（如 `ResourceLocation`、`MinecraftServer`）
@@ -34,7 +34,7 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
   - `registry/ModEffects` + `effect/FrozenEffect`：自定义有害状态效果 `real-power:frozen`（冰封；强减速、减跳跃强度、tick 中移除跳跃提升并维持冻结视觉；由 `RealPower.onInitialize` 调用 `ModEffects.initialize()` 注册；图标 `assets/real-power/textures/mob_effect/frozen.png` 18×18）
   - `registry/ModDamageTypes` + `src/main/resources/data/real-power/damage_type/power_sword_backlash.json` + `data/minecraft/tags/damage_type/*.json`：自定义真实伤害类型「力量之剑的反噬」（`real-power:power_sword_backlash`，scaling `never`、无实体源；标签 bypasses_armor/resistance/enchantments、no_knockback；死亡消息键 `death.attack.power_sword_backlash[.player/.item]` 在语言 Provider 生成）
   - `item/PowerSwordItem`：力量之剑核心逻辑（无上限等级二次累计蓄力曲线 `T(n)=20+(n-1)+floor((n-1)(n-2)/400)`、每 40 tick 真实反噬伤害 `0.25×2^progress`、冲击波指数伤害 `20×5^progress`、风场/减速修饰符、世界边界/高度封顶的指数长度宽度、自定义冰封效果、蓄力法阵粒子与观察者发包、释放入口、音效、发送震动包；`getUseAnimation` 为 `NONE` 以配合双手持剑渲染）
-  - `item/ShockwaveManager`：波前冲击波管理器：逐 tick 推进波前并按切片对已加载实体结算伤害/击退/点燃/落雷（满蓄力落雷在主伤害前结算）与冰封（关闭 PvP 时跳过其他玩家）；流式地形 carver（仅在线玩家视距内已加载区块、精确射线-盒候选筛选与方向 Y 扫描、每 tick ≤400 块破坏/≤4000 格检查且按 carver 轮转、最多 8 个 carver、保留安全区/容器清空/基岩/流体/边界过滤、波前结束后可继续、断线后不持有玩家实体）；波前/起始/终点粒子发送
+  - `item/ShockwaveManager`：波前冲击波管理器：逐 tick 推进波前并按切片对已加载实体结算伤害/击退/点燃/落雷（满蓄力落雷在主伤害前结算）与冰封（关闭 PvP 时跳过其他玩家）；流式地形 carver（仅在线玩家视距内已加载区块、精确射线-盒候选筛选与方向 Y 扫描、自适应预算每 tick ≤3000 块破坏 / 30000 格检查 + 每 tick 3ms 总时间片（按剩余任务动态平分并轮转）、最多 8 个 carver、保留安全区/容器清空/基岩/流体/边界过滤、波前结束后可继续、断线后不持有玩家实体）；波前/起始/终点粒子发送
   - `particle/ModParticles`、`particle/PowerCircleParticleOptions`：自定义粒子 `real-power:power_circle` 的类型注册与 6 字段 (color, scale, normalX/Y/Z, style；`STYLE_SIGIL=0`/`STYLE_RING=1`/`STYLE_SHOCKWAVE=2`，scale 上限 64) Codec/StreamCodec
   - `network/PowerSwordShakePayload`：S2C 自定义负载（震动等级 + 时长），在 `RealPower.onInitialize` 注册 payload type
   - `mixin/ExampleMixin`：示例 mixin，挂在 `MinecraftServer.loadLevel`
@@ -43,7 +43,7 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
   - `RealPowerDataGenerator`：`DataGeneratorEntrypoint`，`fabricApi.configureDataGeneration` 在 `build.gradle` 中启用（`client = true`, `modId = "real-power"`），默认输出到 `src/main/generated` 并自动加入资源；已注册模型、en_us/zh_cn 语言、配方、物品标签 Provider
   - `client/datagen/RealPowerModelProvider`、`RealPowerLanguageProvider`、`RealPowerRecipeProvider`、`RealPowerItemTagProvider`：数据生成 Provider（模型 Provider 目前为空，物品模型/定义 JSON 为手写资源；`RealPowerItemTagProvider` 生成 `#minecraft:swords` 标签）
   - `client/shake/ClientShakeState` + `client/mixin/CameraShakeMixin`：接收震动负载并在 `Camera.setup` 末尾叠加相机旋转偏移
-  - `client/render/PowerSwordPoseState` + `client/mixin/{PlayerRenderStateMixin,PlayerRendererMixin,HumanoidModelMixin,PlayerItemInHandLayerMixin,ItemInHandRendererMixin,ItemInHandRendererInvoker}`：主手持力量之剑时的双手持剑渲染（1.21.4 RenderState 架构：`PlayerRenderer.extractRenderState` 标记握剑臂，`HumanoidModel.setupAnim` 在 `setupAttackAnimation` 调用前覆盖双臂角度，`PlayerItemInHandLayer.renderArmWithItem` 隐藏副手物品，`ItemInHandRenderer.renderArmWithItem` 第一人称自定义绘制双手手臂与居中剑；副手使用中回退原版）
+  - `client/render/PowerSwordPoseState` + `client/mixin/{PlayerRenderStateMixin,PlayerRendererMixin,HumanoidModelMixin,PlayerItemInHandLayerMixin,ItemInHandLayerMixin,ItemInHandRendererMixin,ItemInHandRendererInvoker}`：主手持力量之剑时的双手持剑渲染（1.21.4 RenderState 架构：`PlayerRenderer.extractRenderState` 标记握剑臂，`HumanoidModel.setupAnim` 在 `setupAttackAnimation` 调用前覆盖双臂角度，`PlayerItemInHandLayer.renderArmWithItem` 隐藏副手物品，`ItemInHandLayerMixin` 仅在双手姿态渲染握剑臂时叠加双手握点矩阵（模型 JSON 保持原版单手 thirdperson 变换，回退/非玩家实体仍正确），`ItemInHandRenderer.renderArmWithItem` 第一人称自定义绘制双手手臂与居中剑；副手使用中/游泳/鞘翅回退原版）
   - `client/particle/PowerCircleParticle`：程序化多层法阵粒子（静态模板 + pulse 脉冲环 + deep/primary/accent 三色角色），支持完整法阵/边界环/冲击波冠环三档样式；按任意法线平面用顶点四边形绘制；`assets/real-power/particles/power_circle.json` 指向的 `power_circle.png` 作为柔光底图与中心采样点
   - `client/mixin/ExampleClientMixin`：示例客户端 mixin
 

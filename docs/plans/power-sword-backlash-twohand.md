@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-backlash-twohand`
 > 基线：`main @ 3c91bb7`
-> 状态：进行中
+> 状态：审查修复完成，待复核与合并
 > 结果：`docs/reports/power-sword-backlash-twohand.md`
 
 ## 1. 需求与已确认选择
@@ -58,7 +58,7 @@ damage = min(20.0 * 5.0^progress, 1.0E30f)  // Double.isFinite 检查，非有�
 
 ### 3.3 自定义伤害类型【力量之剑的反噬】
 
-- 新增 `registry/ModDamageTypes.java`：`ResourceKey<DamageType> POWER_SWORD_BACKLASH`；`powerSwordBacklash(ServerLevel)` 返回 `level.damageSources().source(POWER_SWORD_BACKLASH)`（无实体源，避免 PvP/队伍拦截与错误击杀归属，不走 `canHarmPlayer`）。
+- 新增 `registry/ModDamageTypes.java`：`ResourceKey<DamageType> POWER_SWORD_BACKLASH`；`powerSwordBacklash(ServerLevel)` 返回 `level.damageSources().source(POWER_SWORD_BACKLASH)`（无实体源，避免 PvP/队伍拦截与自伤攻击者归属（不走 `canHarmPlayer`；死亡消息按原版 `getKillCredit()` 可能走 `.player` 变体））。
 - 数据包 `data/real-power/damage_type/power_sword_backlash.json`：
   ```json
   {"message_id": "power_sword_backlash", "scaling": "never", "exhaustion": 0.0, "effects": "hurt"}
@@ -76,7 +76,8 @@ damage = min(20.0 * 5.0^progress, 1.0E30f)  // Double.isFinite 检查，非有�
   ```
   调用前后清零无敌帧：调用前防止被其它伤害的无敌帧吞掉；调用后避免反噬给玩家送 0.5s 无敌帧。已核实 1.21.4 受伤不会打断非盾牌物品的使用（蓄力保持），无需重新 `startUsingItem`。
 - 反噬触发：`!creative && !spectator && ticks >= MIN_RELEASE_TICKS && ticks % 40 == 0`（即 tick 40/80/...），伤害 `0.25 × 2^progress`（saturate 到 `1.0E30f`）。
-- 致死与自动释放：反噬结算后若 `!player.isAlive()` 立即清理慢速/蓄力槽位并停止使用；若存活且 `health <= 1.0f + 1e-4` 且 `ticks >= 20`，执行原有 `performRelease` 自动释放。
+- 致死与自动释放：反噬脉冲前先检查一次 `health <= 1.0f + 1e-4`（已在半格则直接自动释放，避免在反噬 tick 被击杀）；反噬结算后若 `!player.isAlive()` 立即清理慢速/蓄力槽位并停止使用；若存活且 `health <= 1.0f + 1e-4` 且 `ticks >= 20`，执行原有 `performRelease` 自动释放。
+- 视觉/音效进度：粒子轨道/音调进度与过载间隔减半阈值由 `chargeProgressForGrowth(level)` 与 `level > 400` 驱动，与新蓄力曲线对齐（不再按 100 tick 截断）。
 
 ### 3.4 双手持剑（第一 + 第三人称）
 
@@ -88,10 +89,11 @@ damage = min(20.0 * 5.0^progress, 1.0E30f)  // Double.isFinite 检查，非有�
   - `PlayerRendererMixin`：注入 `extractRenderState` TAIL，主手持 `ModItems.POWER_SWORD`、且副手未在使用中时记录 `state.mainArm`，否则置空。
   - `HumanoidModelMixin`：注入 `setupAnim(HumanoidRenderState)` 中 `setupAttackAnimation` 调用前，按 `PowerSwordPoseState` 设置主臂/辅助臂 `xRot/yRot/zRot`，使双手在胸前握柄交汇（右手主握初始值：剑臂 `(-1.09,-0.33,-0.57)`、辅助臂 `(-1.18,0.60,0.09)`，随头部视线微调并支持左手玩家镜像）。不影响其它 Humanoid 实体。
   - `PlayerItemInHandLayerMixin`：注入 `renderArmWithItem` HEAD，当 `powerSwordArm != null && arm != powerSwordArm` 时取消辅助手物品渲染（手臂仍正常绘制）。
-  - 模型 `thirdperson_righthand/lefthand` display 变换经离线矩阵求解改为双手握持位置：右手 `rotation [-4,-98,94], translation [-4.63,4.09,-9.67], scale 0.68`；左手 `rotation [-4,98,-94], translation [4.63,4.09,-9.67]`（JSON 左手经 `ItemTransform.apply` 取反后与右手有效变换一致）。
+  - `ItemInHandLayerMixin`：注入 `renderArmWithItem` 中 `ItemStackRenderState.render` 调用前，仅当 `state` 的 `powerSwordArm == arm` 时对 PoseStack 右乘双手握点增量矩阵 `Q = D_twoHand * D_singleHand^-1`（`D_twoHand` 旋转 `[-4,-98,94]` / 平移 `[-4.63,4.09,-9.67]`，`D_singleHand` 为模型 JSON 原版单手 thirdperson 变换 `[0,-90,55]/[-5.44,9.258,-1.037]`，scale 0.68）。模型 JSON 保留原版单手 thirdperson 变换，因此副手使用回退、游泳/鞘翅、非玩家 Humanoid 实体与副手槽位均不会错位。
+  - `PlayerRendererMixin` 与 `HumanoidModelMixin` 使用一致的启用条件（主手持力量之剑且副手未使用、未游泳/鞘翅）；潜行时补偿原版 `+0.4 xRot` 偏移，骑乘时补偿 `-0.6283` 偏移。
 - 第一人称：
   - `ItemInHandRendererInvoker`：`@Invoker` 访问 `renderPlayerArm`、`applyItemArmTransform`、`applyItemArmAttackTransform`。
-  - `ItemInHandRendererMixin`：注入私有 `renderArmWithItem(...)` HEAD；主手持力量之剑且副手未在使用时取消原版主/副手渲染，改为绘制两条空手臂（向屏幕中央收拢）并在中央渲染剑（保留攻击挥砍 transform）；副手渲染恒取消以隐藏副手物品。
+  - `ItemInHandRendererMixin`：注入私有 `renderArmWithItem(...)` HEAD；主手持力量之剑且副手未在使用时取消原版主/副手渲染，改为绘制两条空手臂（向屏幕中央收拢）并在中央渲染剑（复制原版 `swingArm` 位移并调用 `applyItemArmAttackTransform`）；副手渲染在双持激活时取消以隐藏副手物品；副手使用中/游泳/鞘翅回退原版。
   - 副手使用中（盾/弓/食物）或未持力量之剑时回退原版逻辑。
 - Mixin 注册到 `src/client/resources/real-power.client.mixins.json`；客户端类全部位于 `src/client`。
 
@@ -102,7 +104,7 @@ damage = min(20.0 * 5.0^progress, 1.0E30f)  // Double.isFinite 检查，非有�
 | 调研渲染与伤害方案 | 两个研究子代理 | 1.21.4 RenderState / 伤害类型字节码报告（已完成） |
 | 计划与分支 | 主代理 | 本文件、`feat/power-sword-backlash-twohand` |
 | 伤害/蓄力/反噬逻辑与数据包 | 主代理 | `PowerSwordItem`、`ModDamageTypes`、damage_type/tags JSON、lang |
-| 双手持剑客户端渲染与模型变换 | 主代理 | 6 个客户端 mixin/invoker、duck 接口、client mixins json、生成器第三人称变换 |
+| 双手持剑客户端渲染与握点增量 | 主代理 | 7 个客户端 mixin/invoker、duck 接口、client mixins json；模型 JSON 保持原版单手 thirdperson 变换 |
 | 离线数值校验 | 主代理 | Python 校验曲线/伤害表/边界/JSON 合法性 |
 | 数据生成/构建/冒烟 | 主代理 | `runDatagen`、`build`、`runClient` 日志 |
 | 独立审查与复核 | 审查子代理 | 代码/渲染/伤害管线审查结论 |
