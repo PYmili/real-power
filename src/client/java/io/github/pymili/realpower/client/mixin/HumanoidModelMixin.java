@@ -34,7 +34,7 @@ public abstract class HumanoidModelMixin {
 			return;
 		}
 		HumanoidArm swordArm = poseState.realpower$getPowerSwordArm();
-		if (swordArm == null || state.isVisuallySwimming || state.swimAmount > 0.1F) {
+		if (swordArm == null || state.isVisuallySwimming || state.swimAmount > 0.1F || state.isFallFlying) {
 			return;
 		}
 		boolean right = swordArm == HumanoidArm.RIGHT;

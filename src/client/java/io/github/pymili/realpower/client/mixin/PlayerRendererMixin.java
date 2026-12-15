@@ -25,7 +25,7 @@ public abstract class PlayerRendererMixin {
 			// 副手正在使用盾/弓/食物等、游泳/鞘翅时回退原版姿势并显示副手物品，
 			// 与 HumanoidModelMixin 的启用条件保持一致
 			boolean offhandBusy = state.isUsingItem && state.useItemHand == InteractionHand.OFF_HAND;
-			boolean swimming = state.isVisuallySwimming || state.swimAmount > 0.1F;
+			boolean swimming = state.isVisuallySwimming || state.swimAmount > 0.1F || state.isFallFlying;
 			if (!offhandBusy && !swimming) {
 				swordArm = state.mainArm;
 			}

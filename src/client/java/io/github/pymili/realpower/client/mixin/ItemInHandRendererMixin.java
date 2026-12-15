@@ -33,8 +33,11 @@ public abstract class ItemInHandRendererMixin {
 		if (!player.getMainHandItem().is(ModItems.POWER_SWORD)) {
 			return;
 		}
-		// 副手正在使用盾/弓/食物等时回退原版主副手渲染
+		// 副手正在使用盾/弓/食物等、游泳/鞘翅时回退原版主副手渲染
 		if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND) {
+			return;
+		}
+		if (player.isVisuallySwimming() || player.isFallFlying()) {
 			return;
 		}
 		if (hand == InteractionHand.OFF_HAND) {

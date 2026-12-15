@@ -317,11 +317,11 @@ public class PowerSwordItem extends SwordItem {
 			spawnChargeParticles(level, player, ticks, tier, chargeLevel);
 		}
 		if (ticks > 0 && ticks % soundInterval == 0) {
-			playChargeSound(level, player, ticks, tier, chargeLevel);
+			playChargeSound(level, player, tier, chargeLevel);
 		}
 		int windSoundInterval = overcharged ? WIND_SOUND_INTERVAL * 2 : WIND_SOUND_INTERVAL;
 		if (ticks > 0 && ticks % windSoundInterval == 0) {
-			playWindSound(level, player, ticks, tier, chargeLevel);
+			playWindSound(level, player, tier, chargeLevel);
 		}
 	}
 
@@ -750,7 +750,7 @@ public class PowerSwordItem extends SwordItem {
 		return (r << 16) | (g << 8) | b;
 	}
 
-	private static void playWindSound(ServerLevel level, ServerPlayer player, int ticks, int tier, long chargeLevel) {
+	private static void playWindSound(ServerLevel level, ServerPlayer player, int tier, long chargeLevel) {
 		float progress = (float) Mth.clamp(chargeProgressForGrowth(chargeLevel), 0.0, 1.0);
 		float volume = 0.4f + tier * 0.12f;
 		float pitch = 0.75f + progress * 0.5f + tier * 0.04f;
@@ -768,7 +768,7 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
-	private static void playChargeSound(ServerLevel level, ServerPlayer player, int ticks, int tier, long chargeLevel) {
+	private static void playChargeSound(ServerLevel level, ServerPlayer player, int tier, long chargeLevel) {
 		float progress = (float) Mth.clamp(chargeProgressForGrowth(chargeLevel), 0.0, 1.0);
 		float pitch = 0.7f + progress * 0.7f + tier * 0.05f;
 		float volume = 0.5f + tier * 0.15f;
