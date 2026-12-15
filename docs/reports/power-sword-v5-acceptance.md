@@ -3,7 +3,8 @@
 - 分支：`feat/power-sword-v5`
 - PR：#5 https://github.com/PYmili/real-power/pull/5
 - 基线：`main @ 109234c`
-- 功能提交：`f53f62e`（冰封效果）、`ddf20e0`（法阵粒子重设计）、`fd64aa5`（无上限蓄力与波前冲击波）、`c276b6f`（文档）、审查修复 `f05493f`、`7ff21d5`、`0c270dd`，文档 `cc6b32a`、`b6ebb5f`、`7809f8a`（计划）
+- 功能提交：`f53f62e`（冰封效果）、`ddf20e0`（法阵粒子重设计）、`fd64aa5`（无上限蓄力与波前冲击波）、`c276b6f`（文档）、审查修复 `f05493f`、`7ff21d5`、`0c270dd`，文档 `cc6b32a`、`b6ebb5f`、`38cf05f`
+- 合并提交：`ddc9693`（PR #5，2026-12-15）
 - 计划：`docs/plans/power-sword-v5.md`
 
 ## 1. 交付内容
@@ -69,7 +70,8 @@
 
 ## 3.1 CI 门禁结果
 
-- 待分支最终推送后由 GitHub Actions `build` workflow（push 与 pull_request）验证并补充。
+- 提交 `38cf05f` 的 GitHub Actions `build` workflow（`push` 与 `pull_request` 各一条）均为 `success`。
+- PR #5 合并提交：`ddc9693`（已确认 `state=closed merged=true`）。
 
 ## 4. 验收结果
 
@@ -82,4 +84,4 @@
 - [x] 蓄力风场与释放波前命中目标施加冰封效果，离开后约数秒消退
 - [x] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过
 - [x] 3 位独立审查最终无剩余 blocker/major
-- [ ] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并（待完成）
+- [x] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并

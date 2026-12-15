@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-v5`
 > 基线：`main @ 109234c`
-> 状态：验收通过（待合并）
+> 状态：已合并（merge commit `ddc9693`，PR #5）
 > 结果：`docs/reports/power-sword-v5-acceptance.md`
 
 ## 1. 目标
@@ -171,7 +171,7 @@
 - [x] 地形破坏随波前流式执行：精确候选筛选/entryT/Y 子范围/方向扫描/frontDistance 防超前/动态公平预算/carver 上限，保留 3×3 安全区/容器清空/基岩/流体/边界/已加载过滤与 400 块/tick 预算
 - [x] 蓄力风场与释放波前命中目标施加自定义冰封效果（排除创造/旁观/施放者及关闭 PvP 的其他玩家），离开后约数秒消退
 - [x] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过；3 位独立审查无剩余 blocker/major
-- [ ] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并（进行中）
+- [x] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并
 
 ## 7. 风险与处理
 
