@@ -3,6 +3,7 @@ package io.github.pymili.realpower.item;
 import io.github.pymili.realpower.RealPower;
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
 import io.github.pymili.realpower.registry.ModItems;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -21,6 +22,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -38,7 +40,9 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.ambient.AmbientCreature;
+import net.minecraft.world.entity.animal.AbstractGolem;
+import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.AbstractVillager;
@@ -203,6 +207,10 @@ public class PowerSwordItem extends SwordItem {
 				CHARGE_SOURCE_SLOT.remove(player.getUUID());
 			}
 		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			DESTRUCTION_QUEUE.clear();
+			CHARGE_SOURCE_SLOT.clear();
+		});
 	}
 
 	private static void tickCharge(ServerPlayer player) {
@@ -360,7 +368,10 @@ public class PowerSwordItem extends SwordItem {
 		if (target instanceof ArmorStand) {
 			return false;
 		}
-		if (target instanceof AbstractVillager || target instanceof IronGolem) {
+		if (target instanceof AbstractVillager || target instanceof AbstractGolem) {
+			return false;
+		}
+		if (target instanceof Allay || target instanceof AmbientCreature) {
 			return false;
 		}
 		// 排除玩家拥有的生物（驯服宠物、马/驴/羊驼、悦灵等）
@@ -436,8 +447,8 @@ public class PowerSwordItem extends SwordItem {
 			}
 			// 只对被选中的合法目标手动结算雷击伤害
 			victim.invulnerableTime = 0;
-			victim.hurtServer(level, lightningSource, 5.0f);
-			if (victim.isAlive()) {
+			boolean hit = victim.hurtServer(level, lightningSource, 5.0f);
+			if (hit && victim.isAlive()) {
 				victim.igniteForTicks(160);
 			}
 		}
@@ -519,16 +530,25 @@ public class PowerSwordItem extends SwordItem {
 			while (budget > 0 && batch.index < batch.positions.size()) {
 				BlockPos pos = batch.positions.get(batch.index++);
 				budget--;
-				if (!level.isLoaded(pos)) {
+				if (!level.isLoaded(pos) || !level.isInWorldBounds(pos)
+						|| !level.getWorldBorder().isWithinBounds(pos)) {
 					continue;
 				}
 				BlockState state = level.getBlockState(pos);
-				if (state.isAir()) {
+				if (state.isAir() || !state.getFluidState().isEmpty()
+						|| state.getDestroySpeed(level, pos) < 0.0f
+						|| state.is(BlockTags.WITHER_IMMUNE)) {
 					continue;
 				}
 				// 先清空容器/讲台/潜影盒等内容物，避免 setBlock 的 onRemove 掉落物品
 				if (state.hasBlockEntity()) {
-					Clearable.tryClear(level.getBlockEntity(pos));
+					Object blockEntity = level.getBlockEntity(pos);
+					// 未打开的带战利品表容器会在 getItem 时生成战利品，必须先移除战利品表
+					if (blockEntity instanceof RandomizableContainer randomizable) {
+						randomizable.setLootTable(null);
+						randomizable.setLootTableSeed(0L);
+					}
+					Clearable.tryClear(blockEntity);
 				}
 				if (level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) {
 					if ((batch.broken++ & 15) == 0) {

@@ -36,8 +36,8 @@ Minecraft Java 版 Fabric 模组（mod id：`real-power`，包名 `io.github.pym
   - `mixin/ExampleMixin`：示例 mixin，挂在 `MinecraftServer.loadLevel`
 - `src/client/java/...`（仅客户端）
   - `RealPowerClient`：`ClientModInitializer` 入口（渲染等客户端逻辑）
-  - `RealPowerDataGenerator`：`DataGeneratorEntrypoint`，`fabricApi.configureDataGeneration` 在 `build.gradle` 中启用（`client = true`, `modId = "real-power"`），默认输出到 `src/main/generated` 并自动加入资源；已注册模型、en_us/zh_cn 语言、配方 Provider
-  - `client/datagen/RealPowerModelProvider`、`RealPowerLanguageProvider`、`RealPowerRecipeProvider`：数据生成 Provider 骨架
+  - `RealPowerDataGenerator`：`DataGeneratorEntrypoint`，`fabricApi.configureDataGeneration` 在 `build.gradle` 中启用（`client = true`, `modId = "real-power"`），默认输出到 `src/main/generated` 并自动加入资源；已注册模型、en_us/zh_cn 语言、配方、物品标签 Provider
+  - `client/datagen/RealPowerModelProvider`、`RealPowerLanguageProvider`、`RealPowerRecipeProvider`、`RealPowerItemTagProvider`：数据生成 Provider（模型 Provider 目前为空，物品模型/定义 JSON 为手写资源；`RealPowerItemTagProvider` 生成 `#minecraft:swords` 标签）
   - `client/shake/ClientShakeState` + `client/mixin/CameraShakeMixin`：接收震动负载并在 `Camera.setup` 末尾叠加相机旋转偏移
   - `client/mixin/ExampleClientMixin`：示例客户端 mixin
 
