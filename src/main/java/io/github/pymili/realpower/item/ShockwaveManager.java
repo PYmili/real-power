@@ -530,7 +530,7 @@ public final class ShockwaveManager {
 	private record PendingHit(LivingEntity target, double t) {
 	}
 
-	private record ChunkCandidate(int cx, int cz, double entryT, int minY, int maxY) {
+	private record ChunkCandidate(int cx, int cz, double entryT, int minY, int maxY, double axisDistanceSq) {
 	}
 
 	private static final class ChunkCursor {
@@ -540,23 +540,26 @@ public final class ShockwaveManager {
 		private final int baseZ;
 		private final int minY;
 		private final int maxY;
-		private final int yStep;
+		private final int startY;
+		private final int primaryStep;
 		private int x;
 		private int y;
 		private int z;
 		private long loadedEpoch = Long.MIN_VALUE;
+		private boolean secondPhase;
 		private boolean finished;
 
-		private ChunkCursor(int cx, int cz, int minY, int maxY, int yStep) {
+		private ChunkCursor(int cx, int cz, int minY, int maxY, int startY, int primaryStep) {
 			this.cx = cx;
 			this.cz = cz;
 			this.baseX = cx << 4;
 			this.baseZ = cz << 4;
 			this.minY = minY;
 			this.maxY = maxY;
-			this.yStep = yStep;
+			this.startY = startY;
+			this.primaryStep = primaryStep;
 			this.x = baseX;
-			this.y = yStep < 0 ? maxY : minY;
+			this.y = startY;
 			this.z = baseZ;
 		}
 
@@ -567,10 +570,37 @@ public final class ShockwaveManager {
 				x++;
 				if (x > baseX + 15) {
 					x = baseX;
-					y += yStep;
-					if ((yStep > 0 && y > maxY) || (yStep < 0 && y < minY)) {
+					advanceY();
+				}
+			}
+		}
+
+		private void advanceY() {
+			if (!secondPhase) {
+				y += primaryStep;
+				if (y < minY || y > maxY) {
+					if (primaryStep > 0) {
+						if (startY - 1 >= minY) {
+							secondPhase = true;
+							y = startY - 1;
+						} else {
+							finished = true;
+						}
+					} else if (startY + 1 <= maxY) {
+						secondPhase = true;
+						y = maxY;
+					} else {
 						finished = true;
 					}
+				}
+			} else {
+				y--;
+				if (primaryStep > 0) {
+					if (y < minY) {
+						finished = true;
+					}
+				} else if (y <= startY) {
+					finished = true;
 				}
 			}
 		}
@@ -587,7 +617,6 @@ public final class ShockwaveManager {
 		private final double widthSq;
 		private final int minY;
 		private final int maxY;
-		private final int yStep;
 		private final List<ChunkCandidate> candidates;
 		private final Deque<ChunkCursor> activeChunks = new ArrayDeque<>();
 		private int nextCandidate;
@@ -596,7 +625,7 @@ public final class ShockwaveManager {
 		private double frontDistance;
 
 		private CarverJob(UUID ownerId, ServerLevel level, BlockPos feet, Vec3 origin, Vec3 direction, double length,
-				double width, int minY, int maxY, int yStep, List<ChunkCandidate> candidates) {
+				double width, int minY, int maxY, List<ChunkCandidate> candidates) {
 			this.ownerId = ownerId;
 			this.level = level;
 			this.feet = feet;
@@ -607,7 +636,6 @@ public final class ShockwaveManager {
 			this.widthSq = width * width;
 			this.minY = minY;
 			this.maxY = maxY;
-			this.yStep = yStep;
 			this.candidates = candidates;
 		}
 
@@ -623,7 +651,6 @@ public final class ShockwaveManager {
 			double aabbMaxZ = Math.max(origin.z, end.z) + xzMargin;
 			int minY = Math.max(level.getMinY(), floorToInt(Math.min(origin.y, end.y) - yMargin));
 			int maxY = Math.min(level.getMaxY(), floorToInt(Math.max(origin.y, end.y) + yMargin));
-			int yStep = direction.y < -1.0E-6 ? -1 : 1;
 			List<ChunkCandidate> candidates = new ArrayList<>();
 			if (minY <= maxY) {
 				int minChunkX = floorToInt(aabbMinX / 16.0);
@@ -710,18 +737,32 @@ public final class ShockwaveManager {
 								continue;
 							}
 							double entryT = Math.max(0.0, Math.min(length, minProj));
+							// 区块中心到射线轴线的垂直距离平方：同 entryT 时优先靠近轴线/玩家的区块
+							double centerX = cx * 16.0 + 8.0;
+							double centerY = (candidateMinY + candidateMaxY + 1) * 0.5;
+							double centerZ = cz * 16.0 + 8.0;
+							double relX = centerX - origin.x;
+							double relY = centerY - origin.y;
+							double relZ = centerZ - origin.z;
+							double proj = relX * direction.x + relY * direction.y + relZ * direction.z;
+							double perpX = relX - direction.x * proj;
+							double perpY = relY - direction.y * proj;
+							double perpZ = relZ - direction.z * proj;
+							double axisDistanceSq = perpX * perpX + perpY * perpY + perpZ * perpZ;
 							if (chunkCache.getChunkNow(cx, cz) == null) {
 								continue;
 							}
-							candidates.add(new ChunkCandidate(cx, cz, entryT, candidateMinY, candidateMaxY));
+							candidates.add(new ChunkCandidate(
+									cx, cz, entryT, candidateMinY, candidateMaxY, axisDistanceSq));
 						}
 					}
 				}
 				candidates.sort(Comparator.comparingDouble(ChunkCandidate::entryT)
+						.thenComparingDouble(ChunkCandidate::axisDistanceSq)
 						.thenComparingInt(ChunkCandidate::cx)
 						.thenComparingInt(ChunkCandidate::cz));
 			}
-			return new CarverJob(ownerId, level, feet, origin, direction, length, width, minY, maxY, yStep, candidates);
+			return new CarverJob(ownerId, level, feet, origin, direction, length, width, minY, maxY, candidates);
 		}
 
 		private void update(TickBudget budget) {
@@ -729,6 +770,15 @@ public final class ShockwaveManager {
 				return;
 			}
 			updateEpoch++;
+			// 每 tick 都激活所有已达波前的候选区块（候选按 entryT + 轴线距离排序，追加保持顺序）
+			while (nextCandidate < candidates.size()
+					&& candidates.get(nextCandidate).entryT <= frontDistance) {
+				ChunkCandidate candidate = candidates.get(nextCandidate++);
+				int startY = Math.max(candidate.minY, Math.min(candidate.maxY, floorToInt(origin.y)));
+				int primaryStep = direction.y > 0.5 ? 1 : -1;
+				activeChunks.addLast(new ChunkCursor(
+						candidate.cx, candidate.cz, candidate.minY, candidate.maxY, startY, primaryStep));
+			}
 			while (budget.checksLeft > 0) {
 				// 清理已完成/已卸载的区块游标，并确认队首区块仍已加载
 				ChunkCursor head = null;
@@ -749,17 +799,7 @@ public final class ShockwaveManager {
 					break;
 				}
 				if (head == null) {
-					// 当前没有活跃区块，激活已经到达的候选区块
-					while (nextCandidate < candidates.size()
-							&& candidates.get(nextCandidate).entryT <= frontDistance) {
-						ChunkCandidate candidate = candidates.get(nextCandidate++);
-						activeChunks.addLast(new ChunkCursor(
-								candidate.cx, candidate.cz, candidate.minY, candidate.maxY, yStep));
-					}
-					if (activeChunks.isEmpty()) {
-						return;
-					}
-					continue;
+					return;
 				}
 
 				int x = head.x;
