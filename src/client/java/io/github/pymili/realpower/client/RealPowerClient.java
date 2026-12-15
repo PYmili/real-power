@@ -24,9 +24,11 @@ public class RealPowerClient implements ClientModInitializer {
 		});
 
 		ParticleFactoryRegistry.getInstance().register(ModParticles.POWER_CIRCLE,
-				sprites -> (options, level, x, y, z, vx, vy, vz) ->
-						sprites.getSprites().isEmpty()
-								? null
-								: new PowerCircleParticle(level, x, y, z, options, sprites));
+				sprites -> (options, level, x, y, z, vx, vy, vz) -> {
+					if (sprites.getSprites() == null || sprites.getSprites().isEmpty()) {
+						return null;
+					}
+					return new PowerCircleParticle(level, x, y, z, options, sprites);
+				});
 	}
 }

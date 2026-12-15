@@ -522,7 +522,7 @@ public class PowerSwordItem extends SwordItem {
 	private static List<LivingEntity> findTargets(ServerLevel level, ServerPlayer player,
 			Vec3 origin, Vec3 direction, double length, double width) {
 		Vec3 end = origin.add(direction.scale(length));
-		AABB box = new AABB(origin, end).inflate(width + 2.0);
+		AABB box = new AABB(origin, end).inflate(width + 8.0);
 		List<LivingEntity> targets = new ArrayList<>();
 		for (LivingEntity target : level.getEntitiesOfClass(
 				LivingEntity.class,

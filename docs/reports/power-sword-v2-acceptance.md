@@ -3,7 +3,7 @@
 - 分支：`feat/power-sword-v2`
 - PR：#2 https://github.com/PYmili/real-power/pull/2
 - 基线：`main @ 9c5937d`
-- 功能提交：`2af5579`
+- 功能提交：`2af5579` + 审查修复 `81bd037` + 复核补充修复（待合并提交）
 - 计划：`docs/plans/power-sword-v2.md`
 
 ## 1. 交付内容
@@ -38,7 +38,25 @@
 
 ## 3. 独立审查与修复记录
 
-3 个未参与实现的子代理审查范围 `9c5937d..2af5579`。结果与修复见下节（审查进行中/待补充）。
+3 个未参与实现的子代理审查范围 `9c5937d..2af5579`，修复提交 `81bd037`。
+
+| 级别 | 问题 | 处理 |
+| --- | --- | --- |
+| major | 线段起止端半球导致仍命中/破坏身后玩家且长度超限 | 改为平头圆柱判定：投影 `t < 0 || t > length` 跳过（`distanceToCylinderSq`），严格长度 10/16/22/30 |
+| major | 风场未排除他人坐骑/乘客，可作为坐骑推进器 | `isValidWindTarget` 排除 `isPassenger()/getVehicle()!=null`、受玩家控制的坐骑、玩家自身载具 |
+| major | 风场包含被动动物且无实体上限，农场场景每 tick 大量速度包/吹散畜群 | 风场过滤对齐攻击过滤排除被动 `AgeableMob`，单 tick 上限 64 个实体 |
+| minor | `findTargets` 固定 `width+0.5`，漏判大体积实体 | 改用包围盒中心 + `width + max(bbWidth,bbHeight)*0.5`，查询 AABB inflate width+2 |
+| minor | 法阵 Y 使用 `floor(player.getY())` 在台阶/灵魂沙中埋入方块 | 蓄力法阵改为 `player.getY()+0.04`（客户端 +0.02）跟随实际脚底 |
+| minor | 满蓄力 >100 tick 后粒子轨道动画冻结 | 动画相位使用原始 `ticks`，仅 progress/stage 钳制；满蓄力后粒子/音效/风声间隔翻倍 |
+| minor | 释放粒子单 tick `sendParticles` 调用偏多 | 分段间隔 3→4 格、ringPoints 10+3*stage→8+2*stage、风环点 4+2*stage→3+stage |
+| minor | 接近垂直视线释放时水平法阵与视线平行 | `|direction.y|>0.7` 时不生成释放水平法阵，由垂直能量环表现 |
+| minor | 屏幕震动通知范围随长度扩大 | 上限封顶 `min(32.0, length+16.0)` |
+| minor | 粒子 scale 无有限性/范围校验 | `PowerCircleParticleOptions` 紧凑构造器：非有限归 1.0f、clamp 0.05..16、color `&0xFFFFFF`；客户端二次保护 |
+| minor | 粒子旋转相位/方向每客户端随机 | 固定转向 0.08f + 由位置决定的相位，保证多端与叠层一致 |
+| minor | 资源包清空粒子 JSON textures 时 `sprites.get(0,1)` 越界 | 工厂检查 `sprites.getSprites().isEmpty()` 时跳过创建 |
+| minor | 未安装模组的客户端收到自定义粒子包会解码失败 | README 明确多人游戏服务端与所有客户端需安装本模组 |
+
+复核结果：三位审查代理复核后均确认 **无剩余阻断项，可合并**。
 
 ## 4. 验收结果
 
@@ -46,6 +64,6 @@
 - [x] 蓄力/释放/风场法阵粒子调用逻辑实现（代码审查待补充）
 - [x] 直线地形破坏长度/宽度、安全区、保护方块、无掉落、分批队列实现
 - [x] 风力磁场吹开生物、友方过滤、推力上限与同步
-- [x] `./gradlew build`、`./gradlew runDatagen`、`./gradlew runClient` 通过/冒烟无异常
-- [ ] 独立审查无剩余 blocker/major
+- [x] `./gradlew build`、`./gradlew runDatagen`、`./gradlew runClient` 通过/冒烟无异常（修复后 14:53 再次客户端启动无异常）
+- [x] 独立审查无剩余 blocker/major
 - [x] 验收报告已创建
