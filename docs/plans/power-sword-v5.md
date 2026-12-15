@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-v5`
 > 基线：`main @ 109234c`
-> 状态：开发中
+> 状态：验收通过（待合并）
 > 结果：`docs/reports/power-sword-v5-acceptance.md`
 
 ## 1. 目标
@@ -162,16 +162,16 @@
 
 ## 6. 验收标准
 
-- [ ] 法阵样式重设计完成：三档模板（SIGIL/RING/SHOCKWAVE）、deep 颜色层、pulse 脉冲环、更丰富层次，静态模板与绕序/UV 校验通过
-- [ ] `PowerCircleParticleOptions.STYLE_SHOCKWAVE=2`、scale 上限 64 两端一致，非法 style 回退 0
-- [ ] 自定义有害效果 `real-power:frozen`（冰封）注册、图标、语言、属性（强减速/禁跳）、移除跳跃提升、冻结视觉、无持续伤害
-- [ ] 蓄力等级无上限（20..100 tick 达 1..400，之后持续增长；无 100 tick 截断），风场/扣血持续生效
-- [ ] 长宽指数增长并按世界边界/世界高度封顶，无固定 48/12 上限；visual scale 上限 64
-- [ ] 冲击波波前逐 tick 推进结算伤害/击退/点燃/满蓄力落雷，每实体仅命中一次，粒子与波前同步；不再瞬时全量结算
-- [ ] 地形破坏随波前流式执行，保留 3×3 安全区/容器清空/基岩/流体/边界/已加载过滤与 400 块/tick 预算
-- [ ] 蓄力风场与释放波前命中目标施加自定义冰封效果（排除创造/旁观/施放者），离开后约数秒消退
-- [ ] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过；3 位独立审查无剩余 blocker/major
-- [ ] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并
+- [x] 法阵样式重设计完成：三档模板（SIGIL/RING/SHOCKWAVE）、deep 颜色层、pulse 脉冲环、更丰富层次，静态模板与绕序/UV 校验通过
+- [x] `PowerCircleParticleOptions.STYLE_SHOCKWAVE=2`、scale 上限 64 两端一致，非法 style 回退 0
+- [x] 自定义有害效果 `real-power:frozen`（冰封）注册、图标、语言、属性（强减速/禁跳）、END_SERVER_TICK 移除跳跃提升、冰蓝粒子/接近完全冻结刻度、无持续伤害
+- [x] 蓄力等级无上限（20..100 tick 达 1..400，之后持续增长；无 100 tick 截断），风场/扣血持续生效
+- [x] 长宽指数增长并按世界边界/世界高度封顶，无固定 48/12 上限；visual scale 上限 64
+- [x] 冲击波波前逐 tick 推进结算伤害/击退/点燃/满蓄力落雷，每实体仅命中一次，粒子与波前同步；不再瞬时全量结算
+- [x] 地形破坏随波前流式执行：精确候选筛选/entryT/Y 子范围/方向扫描/frontDistance 防超前/动态公平预算/carver 上限，保留 3×3 安全区/容器清空/基岩/流体/边界/已加载过滤与 400 块/tick 预算
+- [x] 蓄力风场与释放波前命中目标施加自定义冰封效果（排除创造/旁观/施放者及关闭 PvP 的其他玩家），离开后约数秒消退
+- [x] `./gradlew build`、`runDatagen`、`runClient` 冒烟通过；3 位独立审查无剩余 blocker/major
+- [ ] 验收报告、README/CLAUDE/计划同步入库，CI 通过并合并（进行中）
 
 ## 7. 风险与处理
 
@@ -189,6 +189,6 @@
 
 ## 8. 跟踪链接
 
-- PR：见合并后更新
+- PR：#5 https://github.com/PYmili/real-power/pull/5
 - Issue：无
 - 平台门禁：GitHub Actions `build`（push + pull_request）
