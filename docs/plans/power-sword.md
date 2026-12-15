@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword`
 > 基线：`main @ 10b56e6`
-> 状态：验收通过/待合并
+> 状态：已合并（merge commit `7a651a3`，PR #1）
 > 结果：`docs/reports/power-sword-acceptance.md`
 
 ## 1. 目标

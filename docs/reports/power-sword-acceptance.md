@@ -3,7 +3,8 @@
 - 分支：`feat/power-sword`
 - PR：#1 https://github.com/PYmili/real-power/pull/1
 - 基线：`10b56e6`（main）
-- 功能提交：`44b4c01` + 审查修复 `155fa73`、`f46f7ec`
+- 功能提交：`44b4c01` + 审查修复 `155fa73`、`f46f7ec` + 文档 `9bbcbc7`
+- 合并提交：`7a651a3`（PR #1，2026-12-15）
 - 计划：`docs/plans/power-sword.md`
 
 ## 1. 交付内容
@@ -111,6 +112,12 @@
 - [x] `./gradlew build` 与 `./gradlew runDatagen` 通过
 - [x] 独立审查发现已处理（复核结论见下）
 - [x] 验收报告已写入 `docs/reports/`
+
+## 4.1 CI 门禁结果
+
+- GitHub Actions `build` workflow（push 与 pull_request 各一条）最终均为 `success`。
+- 其中一条首次运行及两次重跑时，Maven Central 对 GitHub runner IP 返回 `429 Too Many Requests` 导致依赖解析失败（与代码无关）；串行重跑后两条检查均成功。
+- 合并前三位独立审查代理均确认无剩余 blocker/major。
 
 ## 5. 已知限制 / 后续建议
 
