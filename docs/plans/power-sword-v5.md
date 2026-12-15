@@ -40,8 +40,8 @@
   - `public static final Holder<MobEffect> FROZEN = Registry.registerForHolder(BuiltInRegistries.MOB_EFFECT, RealPower.id("frozen"), new FrozenEffect());`
   - `FrozenEffect extends MobEffect`：`MobEffectCategory.HARMFUL`，颜色冰蓝（如 `0x7FD8FF`）
   - 属性修饰符（构造函数链式 `addAttributeModifier`）：
-    - `Attributes.MOVEMENT_SPEED`：`RealPower.id("effect/frozen_slow")`，`-0.70`，`ADD_MULTIPLIED_TOTAL`（约 70% 强减速）
-    - `Attributes.JUMP_STRENGTH`：`RealPower.id("effect/frozen_no_jump")`，`-1.0`，`ADD_VALUE`（使普通跳跃强度归 0；原版 `RangedAttribute` 最小 0 会夹取）
+    - `Attributes.MOVEMENT_SPEED`：`RealPower.id("frozen_slow")`，`-0.70`，`ADD_MULTIPLIED_TOTAL`（约 70% 强减速）
+    - `Attributes.JUMP_STRENGTH`：`RealPower.id("frozen_no_jump")`，`-1.0`，`ADD_VALUE`（使普通跳跃强度归 0；原版 `RangedAttribute` 最小 0 会夹取）
   - 重写 `shouldApplyEffectTickThisTick(int duration, int amplifier)` 返回 `true`；重写 `applyEffectTick(ServerLevel level, LivingEntity entity, int amplifier)`：
     - 若目标有 `MobEffects.JUMP`（跳跃提升）则移除，避免 `getJumpBoostPower()` 绕过跳跃强度=0
     - 若 `entity.canFreeze()` 且当前冻结刻度低于 `getTicksRequiredToFreeze()`，设置 `setTicksFrozen(required + 20)` 以低频维持冻结视觉（避免每 tick 同步数值抖动；依赖原版每 tick -2 衰减）
@@ -72,7 +72,7 @@
     - 读取 `WorldBorder border = level.getWorldBorder()` 的 `getMinX/getMaxX/getMinZ/getMaxZ/getSize`（不要假设中心为 0），以及 `level.getMinY()/getMaxY()`
     - 射线退出距离 `exitDist(origin, dir)`：起点在边界矩形/高度范围内时，对 X/Z 边界与 Y 高度做轴对齐射线求交取最小正退出距离（轴分量近 0 时按是否在区间内处理；任一轴在界外返回 0）
     - 水平垂直单位方向 `p = normalize((-dir.z, 0, dir.x))`（水平分量过小时用玩家 yaw 前向替代）
-    - 令 `rMax = min(exitDist(O, p), exitDist(O, -p))`；宽度半径 `r = min(rawWidth, border.getSize()/2, rMax)`；长度 `L = min(rawLength, max(0, exitDist(O, dir) - r))`；取末端 `E = O + dir * L` 后再以 `exitDist(E, p), exitDist(E, -p)` 收紧 `r`（保守保证平头圆柱端面不越界）
+    - 令 `rMaxO = min(exitDist(O, p), exitDist(O, -p))`；宽度半径 `r = max(0, min(rawWidth, border.getSize()/2, rMaxO))`；长度 `L = min(rawLength, exitDist(O, dir))`。不在长度里减去宽度，避免超大宽度/贴边时长度反而归零；越界方块与实体会逐项过滤
     - 世界边界/区块实际处理仍保留逐方块 `worldBorder.isWithinBounds` 与 `isLoaded` 兜底；若最终 `L <= 0` 或 `r <= 0`，释放仍进入冷却/音效但不产生波前伤害与破坏
   - 视觉 scale：`MAX_VISUAL_SCALE = 64.0f`；竖直蓄力法阵与波前/释放法阵使用 `min(r, 64)` 作为粒子 scale（Options 新上限 64），超出部分仅影响实际伤害/地形几何，不无限放大单粒子（避免 overfill）
   - 地面法阵/风场边界/风场半径继续沿用 v4 1..4 档尺寸（8..18、25..32.5），不随无限等级无限扩大
