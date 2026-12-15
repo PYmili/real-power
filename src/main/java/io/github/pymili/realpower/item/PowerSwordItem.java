@@ -30,23 +30,13 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.NeutralMob;
-import net.minecraft.world.entity.OwnableEntity;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ambient.AmbientCreature;
-import net.minecraft.world.entity.animal.AbstractGolem;
-import net.minecraft.world.entity.animal.allay.Allay;
-import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -77,6 +67,7 @@ public class PowerSwordItem extends SwordItem {
 
 	private static final int MAX_CHARGE_TICKS = 100;
 	private static final int MIN_RELEASE_TICKS = 20;
+	private static final int MAX_CHARGE_LEVELS = 40;
 	private static final int COOLDOWN_TICKS = 60;
 
 	private static final int HEALTH_DRAIN_INTERVAL = 20;
@@ -91,10 +82,7 @@ public class PowerSwordItem extends SwordItem {
 
 	private static final ResourceLocation CHARGE_SLOW_ID = RealPower.id("power_sword_charge_slow");
 
-	// 阶段 0..4
-	private static final int[] STAGE_LENGTHS = {0, 10, 16, 22, 30};
-	private static final double[] STAGE_WIDTHS = {0.0, 1.5, 2.0, 2.5, 3.5};
-	private static final float[] STAGE_DAMAGE = {0.0f, 20.0f, 35.0f, 60.0f, 100.0f};
+	// 阶段 0..4（tier 0 为未蓄力，1..4 对应 40 级蓄力分层）
 	private static final int[] STAGE_FIRE_TICKS = {0, 40, 80, 120, 200};
 	private static final int[] STAGE_COLORS = {0x7B2CBF, 0x9D4EDD, 0xFF2D6F, 0xFF9F1C, 0xFFE066};
 
@@ -166,7 +154,7 @@ public class PowerSwordItem extends SwordItem {
 
 	@Override
 	public boolean releaseUsing(ItemStack stack, Level level, LivingEntity entity, int remainingTime) {
-		if (!(level instanceof ServerLevel serverLevel) || !(entity instanceof ServerPlayer player)) {
+		if (!(level instanceof ServerLevel) || !(entity instanceof ServerPlayer player)) {
 			return false;
 		}
 		removeChargeSlow(player);
@@ -176,29 +164,40 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		int chargedTicks = Mth.clamp(getUseDuration(stack, entity) - remainingTime, 0, MAX_CHARGE_TICKS);
-		int stage = stageFor(chargedTicks);
-		if (chargedTicks < MIN_RELEASE_TICKS || stage <= 0) {
+		if (chargedTicks < MIN_RELEASE_TICKS) {
 			return false;
 		}
+		return performRelease(player, stack, chargedTicks);
+	}
+
+	private static boolean performRelease(ServerPlayer player, ItemStack stack, int chargedTicks) {
+		ServerLevel serverLevel = player.serverLevel();
+		int level = levelFor(chargedTicks);
+		if (level <= 0) {
+			return false;
+		}
+		int tier = tierFor(level);
+		boolean fullCharge = level >= MAX_CHARGE_LEVELS;
 
 		player.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
 		// 释放后给施放者极短的保护窗口
 		player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 4));
 		player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 60, 0));
 
-		double length = STAGE_LENGTHS[stage];
-		double width = STAGE_WIDTHS[stage];
+		double length = lengthFor(level);
+		double width = widthFor(level);
+		float damage = damageFor(level);
 		Vec3 origin = player.position();
 		Vec3 direction = getLookDirection(player);
 		List<LivingEntity> targets = findTargets(serverLevel, player, origin, direction, length, width);
-		if (stage >= 4) {
+		if (fullCharge) {
 			strikeLightning(serverLevel, player, targets);
 		}
-		applyAreaDamage(serverLevel, player, stage, targets, direction);
+		applyAreaDamage(serverLevel, player, tier, fullCharge, damage, targets, direction);
 		destroyTerrain(serverLevel, player, origin, direction, length, width);
-		sendShake(serverLevel, player, stage, Math.min(32.0, length + 16.0));
-		spawnReleaseParticles(serverLevel, stage, origin, direction, length, width);
-		playReleaseSounds(serverLevel, player, stage);
+		sendShake(serverLevel, player, tier, Math.min(32.0, length + 16.0));
+		spawnReleaseParticles(serverLevel, tier, origin, direction, length, width);
+		playReleaseSounds(serverLevel, player, tier);
 		return true;
 	}
 
@@ -262,11 +261,12 @@ public class PowerSwordItem extends SwordItem {
 
 		int ticks = player.getTicksUsingItem();
 		int chargeTicks = Mth.clamp(ticks, 0, MAX_CHARGE_TICKS);
-		int stage = stageFor(chargeTicks);
+		int chargeLevel = levelFor(chargeTicks);
+		int tier = tierFor(chargeLevel);
 
 		ServerLevel level = player.serverLevel();
 		if (ticks > 0) {
-			applyWindField(level, player, stage);
+			applyWindField(level, player, tier);
 		}
 
 		if (!player.isCreative() && ticks > 0 && ticks <= MAX_CHARGE_TICKS && ticks % HEALTH_DRAIN_INTERVAL == 0) {
@@ -276,37 +276,60 @@ public class PowerSwordItem extends SwordItem {
 			}
 		}
 
+		// 生存/冒险模式蓄力至 1 点生命时自动释放，避免扣血致死
+		if (!player.isCreative() && !player.isSpectator()
+				&& ticks >= MIN_RELEASE_TICKS && player.getHealth() <= 1.0f) {
+			ItemStack stack = player.getUseItem();
+			performRelease(player, stack, ticks);
+			removeChargeSlow(player);
+			CHARGE_SOURCE_SLOT.remove(player.getUUID());
+			player.stopUsingItem();
+			return;
+		}
+
 		if (ticks > 0 && ticks % CHARGE_CIRCLE_INTERVAL == 0) {
-			spawnChargeCircle(level, player, stage);
+			spawnChargeCircle(level, player, tier);
+			spawnVerticalChargeCircle(level, player, tier, chargeLevel);
 		}
 		int particleInterval = ticks > MAX_CHARGE_TICKS ? PARTICLE_INTERVAL * 2 : PARTICLE_INTERVAL;
 		int soundInterval = ticks > MAX_CHARGE_TICKS ? CHARGE_SOUND_INTERVAL * 2 : CHARGE_SOUND_INTERVAL;
 		if (ticks % particleInterval == 0) {
-			spawnChargeParticles(level, player, ticks, stage);
+			spawnChargeParticles(level, player, ticks, tier);
 		}
 		if (ticks > 0 && ticks % soundInterval == 0) {
-			playChargeSound(level, player, chargeTicks, stage);
+			playChargeSound(level, player, chargeTicks, tier);
 		}
 		int windSoundInterval = ticks > MAX_CHARGE_TICKS ? WIND_SOUND_INTERVAL * 2 : WIND_SOUND_INTERVAL;
 		if (ticks > 0 && ticks % windSoundInterval == 0) {
-			playWindSound(level, player, chargeTicks, stage);
+			playWindSound(level, player, chargeTicks, tier);
 		}
 	}
 
-	private static int stageFor(int chargeTicks) {
-		if (chargeTicks >= 100) {
-			return 4;
+	private static int levelFor(int chargeTicks) {
+		if (chargeTicks < MIN_RELEASE_TICKS) {
+			return 0;
 		}
-		if (chargeTicks >= 80) {
-			return 3;
+		return 1 + (int) ((long) (Math.min(chargeTicks, MAX_CHARGE_TICKS) - MIN_RELEASE_TICKS)
+				* (MAX_CHARGE_LEVELS - 1) / 80);
+	}
+
+	private static int tierFor(int level) {
+		if (level <= 0) {
+			return 0;
 		}
-		if (chargeTicks >= 50) {
-			return 2;
-		}
-		if (chargeTicks >= 20) {
-			return 1;
-		}
-		return 0;
+		return Math.min(4, 1 + (level - 1) / 10);
+	}
+
+	private static float damageFor(int level) {
+		return 20.0f + 80.0f * ((level - 1) / 39.0f);
+	}
+
+	private static double lengthFor(int level) {
+		return 10.0 + 20.0 * ((level - 1) / 39.0);
+	}
+
+	private static double widthFor(int level) {
+		return 1.5 + 2.0 * ((level - 1) / 39.0);
 	}
 
 	private static void ensureChargeSlow(ServerPlayer player) {
@@ -324,18 +347,40 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
-	private static void spawnChargeCircle(ServerLevel level, ServerPlayer player, int stage) {
-		float scale = 1.6f + stage * 0.5f;
-		level.sendParticles(new PowerCircleParticleOptions(STAGE_COLORS[stage], scale),
+	private static void spawnChargeCircle(ServerLevel level, ServerPlayer player, int tier) {
+		float scale = 5.0f * (1.6f + tier * 0.5f);
+		level.sendParticles(new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, 0.0f, 1.0f, 0.0f),
 				player.getX(), player.getY() + 0.04, player.getZ(),
 				1, 0.0, 0.0, 0.0, 0.0);
 	}
 
-	private static void applyWindField(ServerLevel level, ServerPlayer player, int stage) {
-		double radius = 4.5 + 0.5 * stage;
+	private static void spawnVerticalChargeCircle(ServerLevel level, ServerPlayer player, int tier, int chargeLevel) {
+		Vec3 look = player.getLookAngle();
+		double forwardX = look.x;
+		double forwardZ = look.z;
+		double horizontalLen = Math.sqrt(forwardX * forwardX + forwardZ * forwardZ);
+		if (horizontalLen < 1.0E-4) {
+			double yaw = Math.toRadians(player.getYRot());
+			forwardX = -Math.sin(yaw);
+			forwardZ = Math.cos(yaw);
+		} else {
+			forwardX /= horizontalLen;
+			forwardZ /= horizontalLen;
+		}
+		double x = player.getX() + forwardX * 1.5;
+		double y = player.getY() + 1.0;
+		double z = player.getZ() + forwardZ * 1.5;
+		float scale = (float) widthFor(chargeLevel);
+		level.sendParticles(
+				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, (float) forwardX, 0.0f, (float) forwardZ),
+				x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
+	}
+
+	private static void applyWindField(ServerLevel level, ServerPlayer player, int tier) {
+		double radius = 5.0 * (4.5 + 0.5 * tier);
 		double radiusSq = radius * radius;
-		double baseStrength = 0.10 + 0.04 * stage;
-		double maxHorizontal = 1.4 + 0.1 * stage;
+		double baseStrength = 0.10 + 0.04 * tier;
+		double maxHorizontal = 1.4 + 0.1 * tier;
 		Vec3 playerPos = player.position();
 		double yaw = Math.toRadians(player.getYRot());
 		Vec3 yawDirection = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
@@ -354,10 +399,16 @@ public class PowerSwordItem extends SwordItem {
 			if (distSq > radiusSq) {
 				continue;
 			}
-			if (affected >= 64) {
+			if (affected >= 128) {
 				break;
 			}
 			affected++;
+			// 冻结与缓慢对所有有效目标生效（含高击退抗性目标）
+			if (target.canFreeze()) {
+				target.setTicksFrozen(target.getTicksRequiredToFreeze());
+			}
+			target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 2, false, false, true));
+
 			double dist = Math.sqrt(distSq);
 			double strength = baseStrength * (1.0 - 0.5 * (dist / radius));
 			double resistance = Mth.clamp(
@@ -398,49 +449,26 @@ public class PowerSwordItem extends SwordItem {
 		if (target == player || target.isRemoved() || !target.isAlive()) {
 			return false;
 		}
-		// 其他玩家（含旁观者）不受风场影响
-		if (target instanceof Player) {
+		if (target instanceof Player p && p.isSpectator()) {
 			return false;
 		}
-		// 不吹动玩家自己或他人正在骑乘的坐骑/载具，也不吹动乘客
-		if (player.getVehicle() == target || target.isPassenger() || target.getVehicle() != null) {
-			return false;
-		}
-		if (target.getControllingPassenger() instanceof Player) {
-			return false;
-		}
-		if (target instanceof ArmorStand) {
-			return false;
-		}
-		if (target instanceof AbstractVillager || target instanceof AbstractGolem) {
-			return false;
-		}
-		if (target instanceof Allay || target instanceof AmbientCreature) {
-			return false;
-		}
-		if (target instanceof OwnableEntity) {
-			return false;
-		}
-		if (target instanceof TamableAnimal tamable && tamable.isTame()) {
-			return false;
-		}
-		// 与攻击目标一致：只吹开敌对/中立生物，不吹散农场被动动物
-		if (target instanceof AgeableMob && !(target instanceof Enemy) && !(target instanceof NeutralMob)) {
+		// 避免施放者自己的坐骑/载具被推进
+		if (player.getVehicle() == target) {
 			return false;
 		}
 		return true;
 	}
 
-	private static void spawnChargeParticles(ServerLevel level, ServerPlayer player, int ticks, int stage) {
+	private static void spawnChargeParticles(ServerLevel level, ServerPlayer player, int ticks, int tier) {
 		int chargeTicks = Math.min(ticks, MAX_CHARGE_TICKS);
 		Vec3 pos = player.position();
 		double progress = chargeTicks / (double) MAX_CHARGE_TICKS;
 		double orbitRadius = 2.1 - 1.2 * progress;
-		int color = STAGE_COLORS[stage];
-		DustParticleOptions dust = new DustParticleOptions(color, 0.9f + stage * 0.25f);
+		int color = STAGE_COLORS[tier];
+		DustParticleOptions dust = new DustParticleOptions(color, 0.9f + tier * 0.25f);
 
 		// 向玩家汇聚的螺旋粒子
-		int spiralPoints = 2 + stage;
+		int spiralPoints = 2 + tier;
 		for (int i = 0; i < spiralPoints; i++) {
 			double angle = ticks * 0.35 + i * (Math.PI * 2.0 / spiralPoints);
 			double x = pos.x + Math.cos(angle) * orbitRadius;
@@ -451,30 +479,30 @@ public class PowerSwordItem extends SwordItem {
 
 		if (chargeTicks % 4 == 0) {
 			level.sendParticles(dust, pos.x, pos.y + 1.0, pos.z,
-					3 + stage * 2, 1.0 + stage * 0.1, 0.9, 1.0 + stage * 0.1, 0.01);
+					3 + tier * 2, 1.0 + tier * 0.1, 0.9, 1.0 + tier * 0.1, 0.01);
 		}
-		if (stage >= 1) {
+		if (tier >= 1) {
 			level.sendParticles(ParticleTypes.END_ROD, pos.x, pos.y + 1.0, pos.z,
-					stage, orbitRadius * 0.8, 0.8, orbitRadius * 0.8, 0.02);
+					tier, orbitRadius * 0.8, 0.8, orbitRadius * 0.8, 0.02);
 		}
-		if (stage >= 2) {
+		if (tier >= 2) {
 			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, pos.x, pos.y + 1.0, pos.z,
-					stage * 2, orbitRadius * 0.7, 0.8, orbitRadius * 0.7, 0.05);
+					tier * 2, orbitRadius * 0.7, 0.8, orbitRadius * 0.7, 0.05);
 		}
-		if (stage >= 3) {
+		if (tier >= 3) {
 			level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, pos.x, pos.y + 1.0, pos.z,
-					stage, orbitRadius * 0.6, 0.7, orbitRadius * 0.6, 0.02);
+					tier, orbitRadius * 0.6, 0.7, orbitRadius * 0.6, 0.02);
 		}
-		if (stage >= 4) {
+		if (tier >= 4) {
 			level.sendParticles(new DustParticleOptions(0xFFFFFF, 1.1f), pos.x, pos.y + 1.0, pos.z,
 					8, orbitRadius * 0.8, 0.9, orbitRadius * 0.8, 0.03);
 		}
 
 		// 风场环绕气流：沿磁场半径分布的尘埃/风粒子，随阶段增强
-		double windRadius = 4.5 + 0.5 * stage;
-		int windPoints = 3 + stage;
+		double windRadius = 5.0 * (4.5 + 0.5 * tier);
+		int windPoints = 4 + tier;
 		DustParticleOptions windDust = new DustParticleOptions(
-				stage >= 3 ? 0xB8F4FF : 0xE6FBFF, 0.8f + stage * 0.15f);
+				tier >= 3 ? 0xB8F4FF : 0xE6FBFF, 0.8f + tier * 0.15f);
 		for (int i = 0; i < windPoints; i++) {
 			double angle = ticks * 0.12 + i * (Math.PI * 2.0 / windPoints);
 			double x = pos.x + Math.cos(angle) * windRadius;
@@ -482,39 +510,39 @@ public class PowerSwordItem extends SwordItem {
 			double y = pos.y + 0.2 + ((i + ticks) & 3) * 0.45;
 			level.sendParticles(windDust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 		}
-		if (stage >= 1) {
+		if (tier >= 1) {
 			level.sendParticles(ParticleTypes.END_ROD, pos.x, pos.y + 1.0, pos.z,
-					2 + stage * 2, windRadius * 0.45, 0.6, windRadius * 0.45, 0.03);
+					2 + tier * 2, windRadius * 0.45, 0.6, windRadius * 0.45, 0.03);
 		}
-		if (stage >= 2) {
-			level.sendParticles(stage >= 3 ? ParticleTypes.GUST : ParticleTypes.SMALL_GUST,
+		if (tier >= 2) {
+			level.sendParticles(tier >= 3 ? ParticleTypes.GUST : ParticleTypes.SMALL_GUST,
 					pos.x, pos.y + 0.8, pos.z,
-					1 + stage, windRadius * 0.35, 0.5, windRadius * 0.35, 0.0);
+					1 + tier, windRadius * 0.35, 0.5, windRadius * 0.35, 0.0);
 		}
 	}
 
-	private static void playWindSound(ServerLevel level, ServerPlayer player, int chargeTicks, int stage) {
+	private static void playWindSound(ServerLevel level, ServerPlayer player, int chargeTicks, int tier) {
 		float progress = chargeTicks / (float) MAX_CHARGE_TICKS;
-		float volume = 0.4f + stage * 0.12f;
-		float pitch = 0.75f + progress * 0.5f + stage * 0.04f;
+		float volume = 0.4f + tier * 0.12f;
+		float pitch = 0.75f + progress * 0.5f + tier * 0.04f;
 		level.playSound(null, player.getX(), player.getY(), player.getZ(),
 				SoundEvents.BREEZE_WHIRL, SoundSource.PLAYERS, volume, pitch);
-		if (stage >= 2) {
+		if (tier >= 2) {
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.PLAYERS,
 					volume * 0.8f, 0.8f + progress * 0.4f);
 		}
-		if (stage >= 4) {
+		if (tier >= 4) {
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.BREEZE_WIND_CHARGE_BURST.value(), SoundSource.PLAYERS,
 					volume * 0.7f, 0.9f);
 		}
 	}
 
-	private static void playChargeSound(ServerLevel level, ServerPlayer player, int chargeTicks, int stage) {
+	private static void playChargeSound(ServerLevel level, ServerPlayer player, int chargeTicks, int tier) {
 		float progress = chargeTicks / (float) MAX_CHARGE_TICKS;
-		float pitch = 0.7f + progress * 0.7f + stage * 0.05f;
-		float volume = 0.5f + stage * 0.15f;
+		float pitch = 0.7f + progress * 0.7f + tier * 0.05f;
+		float volume = 0.5f + tier * 0.15f;
 		level.playSound(null, player.getX(), player.getY(), player.getZ(),
 				SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, volume, pitch);
 	}
@@ -575,35 +603,16 @@ public class PowerSwordItem extends SwordItem {
 		if (target == player || target.isRemoved() || !target.isAlive()) {
 			return false;
 		}
-		if (target instanceof Player) {
-			return false;
-		}
-		if (target instanceof ArmorStand) {
-			return false;
-		}
-		if (target instanceof AbstractVillager || target instanceof AbstractGolem) {
-			return false;
-		}
-		if (target instanceof Allay || target instanceof AmbientCreature) {
-			return false;
-		}
-		// 排除玩家拥有的生物（驯服宠物、马/驴/羊驼、悦灵等）
-		if (target instanceof OwnableEntity) {
-			return false;
-		}
-		if (target instanceof TamableAnimal tamable && tamable.isTame()) {
-			return false;
-		}
-		// 排除牛、羊、猪、鸡、鱼等被动生物，只保留敌对/中立目标
-		if (target instanceof AgeableMob && !(target instanceof Enemy) && !(target instanceof NeutralMob)) {
+		// 旁观者不参与命中；创造玩家的免伤由原版 hurtServer 规则处理
+		if (target instanceof Player p && p.isSpectator()) {
 			return false;
 		}
 		return true;
 	}
 
-	private static void applyAreaDamage(ServerLevel level, ServerPlayer player, int stage,
-			List<LivingEntity> targets, Vec3 direction) {
-		float halfDamage = STAGE_DAMAGE[stage] * 0.5f;
+	private static void applyAreaDamage(ServerLevel level, ServerPlayer player, int tier, boolean fullCharge,
+			float damage, List<LivingEntity> targets, Vec3 direction) {
+		float halfDamage = damage * 0.5f;
 		DamageSource physicalSource = level.damageSources().playerAttack(player);
 		// 使用带玩家为攻击者的魔法伤害源，保持无视护甲且击杀归属正确
 		DamageSource magicSource = level.damageSources().source(DamageTypes.MAGIC, player, player);
@@ -631,12 +640,12 @@ public class PowerSwordItem extends SwordItem {
 			} else {
 				horizontal = horizontal.normalize();
 			}
-			double knockback = 0.8 + stage * 0.35;
-			target.push(horizontal.x * knockback, 0.35 + stage * 0.05, horizontal.z * knockback);
+			double knockback = 0.8 + tier * 0.35;
+			target.push(horizontal.x * knockback, 0.35 + tier * 0.05, horizontal.z * knockback);
 			target.hurtMarked = true;
-			target.igniteForTicks(STAGE_FIRE_TICKS[stage]);
+			target.igniteForTicks(STAGE_FIRE_TICKS[tier]);
 
-			if (stage >= 4) {
+			if (fullCharge) {
 				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
 				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
 			}
@@ -765,23 +774,22 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
-	private static void sendShake(ServerLevel level, ServerPlayer player, int stage, double radius) {
-		int shakeLevel = Math.min(4, stage + 1);
-		int durationTicks = 6 + stage * 2;
+	private static void sendShake(ServerLevel level, ServerPlayer player, int tier, double radius) {
+		int shakeLevel = Math.min(4, tier + 1);
+		int durationTicks = 6 + tier * 2;
 		PowerSwordShakePayload payload = new PowerSwordShakePayload(shakeLevel, durationTicks);
 		for (ServerPlayer nearby : PlayerLookup.around(level, player.position(), radius)) {
 			ServerPlayNetworking.send(nearby, payload);
 		}
 	}
 
-	private static void spawnReleaseParticles(ServerLevel level, int stage,
+	private static void spawnReleaseParticles(ServerLevel level, int tier,
 			Vec3 origin, Vec3 direction, double length, double width) {
 		Vec3 end = origin.add(direction.scale(length));
-		int color = STAGE_COLORS[stage];
-		float dustScale = 1.2f + stage * 0.35f;
+		int color = STAGE_COLORS[tier];
+		float dustScale = 1.2f + tier * 0.35f;
 		DustParticleOptions dust = new DustParticleOptions(color, dustScale);
 		DustParticleOptions whiteDust = new DustParticleOptions(0xFFFFFF, dustScale);
-		float circleScale = 1.2f + stage * 0.4f;
 
 		Vec3 reference = Math.abs(direction.y) > 0.99
 				? new Vec3(1.0, 0.0, 0.0)
@@ -791,22 +799,22 @@ public class PowerSwordItem extends SwordItem {
 
 		level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, origin.x, origin.y + 0.5, origin.z,
 				1, 0.0, 0.0, 0.0, 0.0);
-		if (stage >= 3) {
+		if (tier >= 3) {
 			level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, end.x, end.y + 0.5, end.z,
 					1, 0.0, 0.0, 0.0, 0.0);
 		}
 
-		// 沿直线通道每隔约 3 格生成法阵、能量环与展开粒子
+		// 沿直线通道每个分段点生成朝向法阵、能量环与展开粒子
 		int segments = Math.max(1, Mth.floor(length / 4.0 + 0.5));
-		int ringPoints = 8 + stage * 2;
+		int ringPoints = 8 + tier * 2;
 		double ringRadius = width * 0.85;
 		for (int i = 0; i <= segments; i++) {
 			double t = length * i / segments;
 			Vec3 p = origin.add(direction.scale(t));
-			if (Math.abs(direction.y) <= 0.7) {
-				level.sendParticles(new PowerCircleParticleOptions(color, circleScale),
-						p.x, p.y + 0.04, p.z, 1, 0.0, 0.0, 0.0, 0.0);
-			}
+			level.sendParticles(
+					new PowerCircleParticleOptions(color, (float) width,
+							(float) direction.x, (float) direction.y, (float) direction.z),
+					p.x, p.y, p.z, 1, 0.0, 0.0, 0.0, 0.0);
 
 			for (int j = 0; j < ringPoints; j++) {
 				double angle = Math.PI * 2.0 * j / ringPoints + t * 0.5;
@@ -819,61 +827,61 @@ public class PowerSwordItem extends SwordItem {
 			}
 
 			level.sendParticles(ParticleTypes.EXPLOSION, p.x, p.y + 0.5, p.z,
-					1 + stage / 2, width * 0.4, width * 0.35, width * 0.4, 0.0);
+					1 + tier / 2, width * 0.4, width * 0.35, width * 0.4, 0.0);
 			level.sendParticles(dust, p.x, p.y + 0.5, p.z,
-					4 + stage * 2, width * 0.45, width * 0.4, width * 0.45, 0.04);
+					4 + tier * 2, width * 0.45, width * 0.4, width * 0.45, 0.04);
 			level.sendParticles(ParticleTypes.END_ROD, p.x, p.y + 0.5, p.z,
-					2 + stage * 2, width * 0.35, width * 0.35, width * 0.35, 0.06);
+					2 + tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.06);
 			level.sendParticles(ParticleTypes.FLAME, p.x, p.y + 0.5, p.z,
-					2 + stage * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
+					2 + tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
 
-			if (stage >= 2) {
+			if (tier >= 2) {
 				level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.x, p.y + 0.5, p.z,
-						stage * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
+						tier * 2, width * 0.35, width * 0.35, width * 0.35, 0.05);
 				level.sendParticles(ParticleTypes.CRIT, p.x, p.y + 0.5, p.z,
-						stage * 3, width * 0.4, width * 0.35, width * 0.4, 0.08);
+						tier * 3, width * 0.4, width * 0.35, width * 0.4, 0.08);
 			}
-			if (stage >= 3) {
+			if (tier >= 3) {
 				level.sendParticles(ParticleTypes.ELECTRIC_SPARK, p.x, p.y + 0.5, p.z,
-						stage * 2, width * 0.4, width * 0.35, width * 0.4, 0.08);
+						tier * 2, width * 0.4, width * 0.35, width * 0.4, 0.08);
 				level.sendParticles(ParticleTypes.SWEEP_ATTACK, p.x, p.y + 0.8, p.z,
-						2 + stage / 2, width * 0.35, 0.2, width * 0.35, 0.0);
+						2 + tier / 2, width * 0.35, 0.2, width * 0.35, 0.0);
 			}
-			if (stage >= 4) {
+			if (tier >= 4) {
 				level.sendParticles(ParticleTypes.GUST, p.x, p.y + 0.5, p.z,
-						1 + stage / 2, width * 0.3, 0.3, width * 0.3, 0.0);
+						1 + tier / 2, width * 0.3, 0.3, width * 0.3, 0.0);
 				level.sendParticles(whiteDust, p.x, p.y + 0.5, p.z,
-						6 + stage * 2, width * 0.38, width * 0.32, width * 0.38, 0.05);
+						6 + tier * 2, width * 0.38, width * 0.32, width * 0.38, 0.05);
 			}
 		}
-		if (stage >= 4) {
+		if (tier >= 4) {
 			level.sendParticles(ParticleTypes.SONIC_BOOM, end.x, end.y + 0.5, end.z,
 					1, 0.0, 0.0, 0.0, 0.0);
 		}
 	}
 
-	private static void playReleaseSounds(ServerLevel level, ServerPlayer player, int stage) {
+	private static void playReleaseSounds(ServerLevel level, ServerPlayer player, int tier) {
 		double x = player.getX();
 		double y = player.getY();
 		double z = player.getZ();
-		float volume = 1.0f + stage * 0.4f;
+		float volume = 1.0f + tier * 0.4f;
 
 		level.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE.value(),
-				SoundSource.PLAYERS, volume, 1.0f - stage * 0.05f);
+				SoundSource.PLAYERS, volume, 1.0f - tier * 0.05f);
 		level.playSound(null, x, y, z, SoundEvents.PLAYER_ATTACK_SWEEP,
-				SoundSource.PLAYERS, 1.0f, 0.8f + stage * 0.1f);
+				SoundSource.PLAYERS, 1.0f, 0.8f + tier * 0.1f);
 
-		if (stage >= 2) {
+		if (tier >= 2) {
 			level.playSound(null, x, y, z, SoundEvents.MACE_SMASH_GROUND,
 					SoundSource.PLAYERS, 1.2f, 0.9f);
 		}
-		if (stage >= 3) {
+		if (tier >= 3) {
 			level.playSound(null, x, y, z, SoundEvents.ENDER_DRAGON_GROWL,
-					SoundSource.HOSTILE, 0.8f + stage * 0.2f, 1.0f);
+					SoundSource.HOSTILE, 0.8f + tier * 0.2f, 1.0f);
 			level.playSound(null, x, y, z, SoundEvents.LIGHTNING_BOLT_THUNDER,
-					SoundSource.WEATHER, 1.0f + stage * 0.3f, 0.9f);
+					SoundSource.WEATHER, 1.0f + tier * 0.3f, 0.9f);
 		}
-		if (stage >= 4) {
+		if (tier >= 4) {
 			level.playSound(null, x, y, z, SoundEvents.MACE_SMASH_GROUND_HEAVY,
 					SoundSource.PLAYERS, 1.6f, 0.8f);
 			level.playSound(null, x, y, z, SoundEvents.WARDEN_ROAR,
