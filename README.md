@@ -30,7 +30,7 @@
 2. 从 [Releases](https://github.com/PYmili/real-power/releases) 或 Actions 构建产物中下载模组 jar
 3. 将 jar 放入 `.minecraft/mods/` 目录
 
-> 多人游戏中，服务端与所有客户端都需要安装本模组（自定义粒子依赖模组注册的粒子类型）。
+> 多人游戏中，服务端与所有客户端都需要安装**相同版本**的本模组（自定义粒子依赖模组注册的粒子类型与同步字段）。
 
 ## 从源码构建
 

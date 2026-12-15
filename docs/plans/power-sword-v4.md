@@ -38,7 +38,7 @@
     - 保留 sprite 为空的防御与贴图 atlas 兼容
 - **400 级蓄力与指数级长宽**（`PowerSwordItem`）
   - `MAX_CHARGE_LEVELS = 400`；`levelFor`：蓄力 20..100 tick 线性映射 1..400（每 tick 约 5 级，粒度 ×10）
-  - `tierFor(level) = level<=0 ? 0 : min(4, 1 + (level-1)/100)`，层级切换时间点与 v3 一致（约 1s/2s/3s/4s）
+  - `tierFor(level) = level<=0 ? 0 : min(4, 1 + (level-1)/100)`，层级切换约每 1 秒一档（tier 2/3/4 分别在 41/61/81 tick 到达；相比 v3 的整数截断，tier 3/4 提前 1 tick）
   - 伤害 `damageFor(level)` 保持线性 20 → 100（本次需求只要求长宽指数增长）
   - **指数增长**（有界）：
     - 最小/最大长度：`MIN_LENGTH = 10.0`，`MAX_LENGTH = 48.0` → `lengthFor(l) = 10 * 4.8^t`
@@ -91,7 +91,8 @@ public record PowerCircleParticleOptions(
 - 旋转相位：以位置哈希 `(x*1.7 + y*0.9 + z*2.3)` 作为基准，加各层 `age * 角速度`，保证客户端确定性与多层法阵不闪跳
 - 生命周期 20 tick；alpha = `sin(progress*pi)`；尺寸随 progress 轻微脉动（约 ±4%）
 - 几何辅助函数统一处理 2D 局部点 → 旋转 + 平面基变换 → 世界偏移 → 顶点输出；实色线条采用四边形，圆环/弧线按分段生成（每段 1 quad）
-- 边界环（style 1）只绘制外双环、内细环与菱形刻度，避免 32.5 格巨型粒子过多 overdraw
+- 边界环（style 1）只绘制外双环、内细环与菱形刻度，避免 32.5 格巨型粒子过多 overdraw；底光 alpha 取 0.18（0.10 经 byte 截断为 0.098 会被 shader `alpha < 0.1` discard 恒定丢弃）
+- 释放粒子最远可达 48 格，超过原版 `ServerLevel.sendParticles` 默认 32 格广播半径：实现按通道（origin→end）筛选 48 格内观察者，并用 `ClientboundLevelParticlesPacket`（overrideLimiter=true）发包，确保施放者与附近旁观者能看到远段法阵、末端爆炸/音爆
 - 研究子代理（Context7 + Tavily + 本地 1.21.4 jar `javap`）确认的约束：
   - `ParticleEngine` 只渲染 3 个内置类型 + `CUSTOM`，自建 `ParticleRenderType` 不会显示；因此继续使用 `PARTICLE_SHEET_TRANSLUCENT`，不做自定义加法 RenderType（兼顾光影/模组兼容）
   - 粒子 atlas 为最近邻、无 mipmap，32×32 贴图可用；贴图中心留纯白 alpha=255 区域保证中心 UV 采样为纯白
@@ -101,7 +102,7 @@ public record PowerCircleParticleOptions(
 ### 3.3 指数映射与性能边界
 
 - 最大破坏体积约为 `π * 12² * 48 ≈ 21,716` 方块，400 块/tick 队列约 55 tick 处理完毕
-- 最大扫描包围盒：对角方向约 `(48/√3 + 2*13)^3 ≈ 157k` 次坐标判定，一次释放可接受；内部只对圆柱内方块调用 `getBlockState`
+- 最大扫描包围盒：对角方向最坏约 `55³ ≈ 16.6 万` 次坐标判定（下界 `54³ ≈ 15.7 万`），一次释放可接受；内部只对圆柱内方块调用 `getBlockState`
 - 目标筛选 AABB 最大 `(48 + 2*20)` 量级，实体投影仍按平头圆柱判定
 - 粒子最大 scale 40；风场边界随 8 tick 间隔生成，生命周期 20 tick 最多同时约 3 个
 - 未触及：风场查询 128 实体上限、冻结/缓慢降频刷新、地形 400 块/tick
