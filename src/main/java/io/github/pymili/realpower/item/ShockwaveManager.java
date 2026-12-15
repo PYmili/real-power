@@ -117,8 +117,6 @@ public final class ShockwaveManager {
 		if (WAVES.isEmpty() && CARVERS.isEmpty()) {
 			return;
 		}
-		TickBudget budget = new TickBudget(BLOCKS_PER_TICK, CHECKS_PER_TICK,
-				System.nanoTime() + CARVE_TIME_BUDGET_NANOS);
 		Iterator<Shockwave> waveIterator = WAVES.iterator();
 		while (waveIterator.hasNext()) {
 			Shockwave wave = waveIterator.next();
@@ -133,45 +131,59 @@ public final class ShockwaveManager {
 				waveIterator.remove();
 			}
 		}
-		tickCarvers(budget);
+		if (!CARVERS.isEmpty()) {
+			// 时间片从 carver 阶段开始计时，避免波前实体/粒子开销挤占全部破坏预算
+			TickBudget budget = new TickBudget(BLOCKS_PER_TICK, CHECKS_PER_TICK,
+					System.nanoTime() + CARVE_TIME_BUDGET_NANOS);
+			tickCarvers(budget);
+		}
 	}
+
+	private static int carverRotation;
 
 	private static void tickCarvers(TickBudget budget) {
 		while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !budget.timeExpired && !CARVERS.isEmpty()) {
-			if (System.nanoTime() >= budget.deadlineNanos) {
+			long now = System.nanoTime();
+			if (now >= budget.deadlineNanos) {
 				budget.timeExpired = true;
 				break;
 			}
+			int size = CARVERS.size();
+			int start = Math.floorMod(carverRotation, size);
+			List<CarverJob> round = new ArrayList<>(CARVERS);
+			int remainingJobs = round.size();
 			boolean progressed = false;
-			int remainingJobs = CARVERS.size();
-			Iterator<CarverJob> iterator = CARVERS.iterator();
-			while (iterator.hasNext() && budget.checksLeft > 0 && budget.blocksLeft > 0
-					&& !budget.timeExpired && remainingJobs > 0) {
-				CarverJob job = iterator.next();
+			for (int k = 0; k < round.size() && budget.checksLeft > 0 && budget.blocksLeft > 0
+					&& !budget.timeExpired; k++) {
+				CarverJob job = round.get((start + k) % round.size());
 				remainingJobs--;
 				if (job.isDone()) {
-					iterator.remove();
 					continue;
 				}
-				// 按剩余任务数动态分配时间片，避免超长任务饿死其他玩家/维度的任务
+				// 按剩余任务数动态分配块/检查预算与独立时间片，单个任务超时不会阻断后续任务
 				int slicesLeft = remainingJobs + 1;
 				int sliceChecks = Math.max(1, Math.min(budget.checksLeft, budget.checksLeft / slicesLeft));
 				int sliceBlocks = Math.max(1, Math.min(budget.blocksLeft, budget.blocksLeft / slicesLeft));
-				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks, budget.deadlineNanos);
+				long sliceNow = System.nanoTime();
+				long remainingNanos = Math.max(1L, budget.deadlineNanos - sliceNow);
+				long jobDeadline = Math.min(budget.deadlineNanos,
+						sliceNow + Math.max(1L, remainingNanos / slicesLeft));
+				TickBudget slice = new TickBudget(sliceBlocks, sliceChecks, jobDeadline);
 				job.update(slice);
 				int checksUsed = sliceChecks - slice.checksLeft;
 				int blocksUsed = sliceBlocks - slice.blocksLeft;
 				budget.checksLeft -= checksUsed;
 				budget.blocksLeft -= blocksUsed;
-				if (slice.timeExpired) {
-					budget.timeExpired = true;
-				}
 				if (checksUsed > 0 || blocksUsed > 0) {
 					progressed = true;
 				}
-				if (job.isDone()) {
-					iterator.remove();
+				if (System.nanoTime() >= budget.deadlineNanos) {
+					budget.timeExpired = true;
 				}
+			}
+			CARVERS.removeIf(CarverJob::isDone);
+			if (!CARVERS.isEmpty()) {
+				carverRotation = Math.floorMod(carverRotation + 1, CARVERS.size());
 			}
 			if (!progressed) {
 				break;
@@ -643,6 +655,12 @@ public final class ShockwaveManager {
 				return true;
 			}
 
+			private void unbindChunk() {
+				this.chunk = null;
+				this.sections = null;
+				this.loadedEpoch = Long.MIN_VALUE;
+			}
+
 			private boolean ensureColumn(long tickEpoch) {
 				if (current != null && !current.finished) {
 					return true;
@@ -922,6 +940,10 @@ public final class ShockwaveManager {
 								continue;
 							}
 							double entryT = Math.max(0.0, Math.min(length, minProj));
+							// 玩家脚下区块代表波前起点：强制 entryT=0，避免区块角/边界的极小正数被相邻区块抢先
+							if (cx == (originBlockX >> 4) && cz == (originBlockZ >> 4)) {
+								entryT = 0.0;
+							}
 							// 同 entryT 时优先玩家所在/最近的区块（玩家脚下区块优先级为 0）
 							double dx = 0.0;
 							if (originBlockX < chunkBoxMinX) {
@@ -968,7 +990,7 @@ public final class ShockwaveManager {
 					&& candidates.get(nextCandidate).entryT <= frontDistance) {
 				activeChunks.addLast(new ChunkCursor(candidates.get(nextCandidate++)));
 			}
-			while (budget.checksLeft > 0 && !budget.outOfTime()) {
+			while (budget.checksLeft > 0 && budget.blocksLeft > 0 && !budget.outOfTime()) {
 				if (activeChunks.isEmpty()) {
 					return;
 				}
@@ -986,7 +1008,8 @@ public final class ShockwaveManager {
 				if (!head.ensureColumn(tickEpoch)) {
 					activeChunks.pollFirst();
 					if (!head.finished) {
-						// 该区块所有柱都在等待波前：本 tick 休眠，下个 tick 恢复
+						// 该区块所有柱都在等待波前：本 tick 休眠，下个 tick 恢复；释放旧 chunk 引用
+						head.unbindChunk();
 						waitingChunks.addLast(head);
 					}
 					continue;

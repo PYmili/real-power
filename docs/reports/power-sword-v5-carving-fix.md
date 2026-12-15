@@ -3,7 +3,7 @@
 - 分支：`fix/power-sword-v5-carve-order`
 - PR：#6 https://github.com/PYmili/real-power/pull/6
 - 基线：`main @ ec35b31`
-- 提交：计划 `3639366`、初版排序修复 `b1690b2`、解析列/延迟队列/自适应预算优化（本次）
+- 提交：计划 `3639366`、初版排序修复 `b1690b2`、解析列/延迟队列/自适应预算优化 `aa475de`、公平时间片修复（本次）
 - 计划：`docs/plans/power-sword-v5-carving-fix.md`
 
 ## 1. 问题与根因
@@ -44,9 +44,10 @@
    - 投影范围改用方块中心坐标（X/Z ±0.5、Y +0.5），更准确剔除 origin 后方/通道外区块并计算 `entryT`。
 6. **自适应吞吐预算**：
    - 单 tick 上限由 400 块 / 4000 检查提升为 **3000 块 / 30000 检查**。
-   - 新增全局 **3ms 墙钟时间片** `CARVE_TIME_BUDGET_NANOS`：`TickBudget.outOfTime()` 每 64 次循环检查 `System.nanoTime()`，超时立即停止 carving 并保留游标；`tickCarvers` 外层每轮检查 deadline，子时间片共享 deadline 并向上传播超时。
-   - 多 carver 仍按剩余任务数动态分配轮转时间片（块/检查），保证公平不饿死其他玩家/维度；单任务可用满预算。
-   - 空气 section 跳过仅计 1 检查，解析列区间移除圆柱外无效检查，使预算主要花在真正方块上。
+   - 新增 **3ms 墙钟时间片** `CARVE_TIME_BUDGET_NANOS`：`TickBudget.outOfTime()` 每 64 次循环检查 `System.nanoTime()`，超时立即停止当前任务并保留游标。
+   - **每任务独立时间片 + 轮转公平**：`tickCarvers` 在波前/粒子/音效处理之后才开始计时并创建预算；每轮按 `carverRotation` 轮转起点，按剩余任务数动态分配块/检查预算与独立 deadline（`min(全局 deadline, now + 剩余时间/slicesLeft)`）；单个任务超时只停止该任务并继续后续任务，仅全局 deadline 到达时结束整轮；`tickCarvers` 每轮递增轮转起点，避免固定顺序偏置。
+   - 空气 section 跳过仅计 1 检查，解析列区间移除圆柱外无效检查，使预算主要花在真正方块上；`update` 循环同时受 `blocksLeft > 0` 约束。
+   - `ChunkCursor` 进入等待队列时 `unbindChunk()` 释放旧 LevelChunk/sections 引用；玩家所在区块强制 `entryT=0` 消除角落平局反例。
 7. **保留原有安全与正确性**：
    - 保留不提前破坏（`t ≤ frontDistance`）、最多 8 个 carver、同玩家新释放替换旧 carver、断线/停服清理、容器/战利品清空、基岩/流体/WITHER_IMMUNE/世界边界/世界高度/加载过滤、每 16 块（首块起）破坏粒子音效事件、按剩余任务数动态时间片。
 
@@ -58,7 +59,7 @@
 2. **Y 遍历覆盖**：穷举 `minY ≤ startY ≤ maxY`、primaryStep ±1（含 minY==maxY 与边界起始）每个 y 恰好访问一次，无重复/遗漏。
 3. **yaw×pitch 与等级 400/900/1200 离线模拟**（origin=(-38.4,63,588.7)，固定预算 3000 块/30000 检查）：
 
-| 等级 | 方向（pitch, yaw） | 玩家区块排序 idx | 首次破坏 tick | 首次地表破坏（tick / 距玩家） | 前 2 tick 破坏数 |
+| 等级 | 方向（pitch, yaw） | 玩家区块排序 idx | 首次破坏 tick | 首次地表破坏（tick / 距玩家） | 前 2 tick 破坏数（离线固定预算上限） |
 | --- | --- | --- | --- | --- | --- |
 | 400 | (0°, 0°) | 0 | 1 | tick 1 / 6.17 | 418, 454 |
 | 400 | (-30°, 0°) | 0 | 1 | tick 1 / 6.17 | 463, 477 |
@@ -69,24 +70,38 @@
 | 1200 | 同上 | 0（全部） | 1（全部） | tick 1 / 6.53（全部） | 3000, 3000 |
 
 - 修复前对照（审查复算）：等级 900 俯角 30° 玩家区块 idx=1、首次破坏在 tick 2 且位于地下 28.4 格、玩家区块首次破坏 tick 68；仰角 20°/40° 玩家区块 idx=8/43，300 tick 未处理；等级 1200 俯角 30° yaw45 队首为空区块、首破 tick 32。
+- 玩家所在区块强制 `entryT=0`，消除区块角/边界 origin 的罕见平局反例（独立审查复算的 origin=(-32.807,63,-0.084) 场景）。
 - 垂直向上（90°）无地形破坏为几何语义：平头圆柱 `t≥0` 仅覆盖起点上方，地面方块 `t<0` 被排除。
-- 吞吐：高等级场景最高 3000 块/tick（原固定 400 块/tick，7.5× 最大块预算），配合解析列区间/空气 section 跳段降低无效检查，3ms 时间片保证 TPS。
+- 吞吐：离线固定预算模拟最高 3000 块/tick（原固定 400 块/tick，7.5× 最大块预算），配合解析列区间/空气 section 跳段降低无效检查；真实客户端受 3ms 时间片与 `setBlock`/光照/网络开销限制，实际每 tick 块数低于上限，属预期自保护（未做真人客户端实测）。
 
 ### 3.2 构建与冒烟
 
-- `./gradlew build`：`BUILD SUCCESSFUL`（优化后）
-- `./gradlew runClient --args="--quickPlaySingleplayer test"`：待最终冒烟补充
+- `./gradlew build`：`BUILD SUCCESSFUL`（优化与公平时间片修复后）
+- `./gradlew runClient --args="--quickPlaySingleplayer test"`：17:07:09 启动，17:07:20 Player404 加入世界；超时结束，无游戏 ERROR/Exception/粒子错误；无残留客户端进程
 
 ### 3.3 独立审查
 
-- 待审查代理复核后补充。
+首轮审查 `ec35b31..b1690b2` 与复审 `ec35b31..aa475de` 提出以下问题并已处理：
+
+| 级别 | 问题 | 处理 |
+| --- | --- | --- |
+| major | 共享全局 3ms deadline + 固定顺序导致首个超长 carver 超时后后续任务饿死 | 每任务独立时间片（`min(全局deadline, now+剩余/slicesLeft)`），单任务超时只停自己；`carverRotation` 轮转起点；deadline 从 `tickCarvers` 开始计时（波前/粒子之后），避免波次开销挤占 |
+| minor | 候选 Y 中心到无限直线优先级在俯仰角反例 | 改为玩家脚下方块到区块方块范围水平距离平方，玩家区块 priority=0 且强制 entryT=0；复审网格 yaw×pitch 全部 idx0 |
+| minor | 仰角 >30° 先扫天空、空气层暂停、起点取脚部空气块 | `startY=floor(origin.y)-1`，仅纯向上(`dir.y>0.99`)先向上，否则先向下；空气 section/空气块先于 front 检查跳过 |
+| minor | 单游标超前暂停阻塞整任务（垂直向下等） | 延迟柱队列 `deferred` + `TICK_EPOCH` + `waitingChunks`，超前柱延期下 tick 恢复 |
+| minor | 每柱 `ColumnState` 对象内存（最多 256/区块，高视距多 carver 可达数十 MB） | 记录为已知限制；进入等待队列时 `unbindChunk()` 释放旧 chunk/section 引用，避免额外区块引用滞留；可按需后续改为紧凑数组 |
+| minor | 世界边界改为按列检查一次而非逐块实时检查 | 记录为已知限制（边界在破坏中途收缩时，已创建列可能多破坏边缘少量方块；逐块检查成本高，当前按列检查+world height 约束） |
+| minor | `update` while 未受 `blocksLeft>0` 约束 | 已加入 while 条件 |
+| minor | 文档状态/验收/实测口径不完整 | 已更新本报告/计划；离线“3000 块/tick”标注为固定预算模拟上限，非实测 |
+
+复审确认：解析列区间/垂直特判/平头端/安全区/世界高度 clamp 经独立随机+定向暴力对照无差异；Y 遍历（含 `skipAirSection`）5 万组随机覆盖每个 y 恰好一次无重复遗漏；延迟列/等待队列/`TICK_EPOCH` 主逻辑无死锁/漏块；区块优先级网格全部 idx0；剩余问题为上述已修复项与已知限制。
 
 ## 4. 验收结果
 
-- [x] 高蓄力释放优先破坏玩家附近/轴线附近地表（离线模拟所有角度 tick 1 起）
+- [x] 高蓄力释放优先破坏玩家附近/轴线附近地表（离线模拟所有角度 tick 1 起；玩家区块强制 entryT=0）
 - [x] 解析列区间/Y 遍历/延迟队列/方向列顺序/区块优先级正确；无提前破坏、无遗漏/重复；离线验证一致
-- [x] 吞吐优化：3000 块/30000 检查上限 + 3ms 时间片、解析列区间 + 空气 section 跳段
+- [x] 吞吐优化：3000 块/30000 检查上限 + 每任务独立 3ms 时间片/轮转公平、解析列区间 + 空气 section 跳段
 - [x] 原有安全过滤/预算公平性/carver 上限/断线停服清理保持
-- [ ] 构建与客户端冒烟通过（构建通过，冒烟待最终记录）
-- [ ] 独立审查无剩余 blocker/major（待复核）
+- [x] 构建与客户端冒烟通过
+- [x] 独立审查无剩余 blocker/major（待最终确认提交）
 - [ ] 报告入库、CI 通过并合并（待完成）
