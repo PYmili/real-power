@@ -82,12 +82,12 @@
     - `elapsed++`，`prevDist`→`currDist = length * elapsed / durationTicks`
     - **伤害波前**：遍历 `level.getAllEntities()`（仅已加载实体、主线程），对每个合法 `LivingEntity`（沿用 v4 `isValidTarget`：排除施放者/已移除/非存活/旁观玩家；包含其他玩家/生物/盔甲架等；**关闭 PvP 时跳过其他玩家**；附加世界边界检查）：
       - 计算实体中心到射线的投影 `t` 与垂直距离，实体半径 = `max(bbWidth, bbHeight) * 0.5`；若 `[t - 半径, t + 半径]` 与 `[prevDist, currDist]` 相交且垂直距离 ≤ `width + 半径`，且该实体本波次未命中（`UUID` 集合去重），则命中
-      - 伤害沿用 v4：物理攻击（`playerAttack`）+ 魔法（`MAGIC`）各半，清 `invulnerableTime`；水平击退、点燃（`STAGE_FIRE_TICKS[tier]`）；`fullCharge` 时在主伤害**之前**施加 100t 缓慢/虚弱并对最多 8 个命中目标触发视觉落雷 + 手动 5 点雷击伤害 + 点燃 160t（避免普通生物被主伤害击杀后跳过落雷）；主伤害命中且存活后结算击退/点燃；命中时若目标存活且允许，施加自定义「冰封」效果（跳过创造玩家/旁观/关闭 PvP 时的其他玩家）
+      - 伤害沿用 v4：物理攻击（`playerAttack`）+ 魔法（`MAGIC`）各半，清 `invulnerableTime`；`fullCharge` 时在主伤害**之前**对最多 8 个命中目标触发视觉落雷 + 手动 5 点雷击伤害 + 点燃 160t（避免普通生物被主伤害击杀后跳过落雷）；主伤害命中且存活后施加 100t 缓慢/虚弱、水平击退与点燃（`STAGE_FIRE_TICKS[tier]`）；命中时若目标存活且允许，施加自定义「冰封」效果（跳过创造玩家/旁观/关闭 PvP 时的其他玩家）
       - 每个实体仅命中一次；波前到达时按距离顺序结算
     - **地形破坏（流式 carve）**：替换 v4 的一次性全量 `destroyTerrain` / 全局 `DestructionBatch` 队列：
-      - 释放时基于在线玩家 `PlayerList.getViewDistance()` 枚举各玩家周围已加载区块（按 `ServerChunkCache.getChunkNow(cx, cz)` 确认，不触发加载），用**精确射线-盒 slab 相交**（区块 AABB 的 X/Z 按 width+1 外扩、Y 使用世界高度）计算 `entryT/tExit`，按真实射线方向取区块内 Y 子范围与扫描步进（向下射线从高到低）；筛选通道内区块按 `entryT` 排序；世界边界/世界高度外跳过
-      - 波前推进到区块 `entryT` 时激活该区块；对激活区块扫描 16×16×该区块 Y 子范围：保留 3×3 整列安全区（以释放时玩家 `blockPosition()` 为准）、`distanceToCylinderSq` ≤ width²、`worldBorder.isWithinBounds`、`level.isLoaded`、非空气、非流体、`getDestroySpeed >= 0`、非 `WITHER_IMMUNE`；通过后清空容器/战利品表（`RandomizableContainer` 清 lootTable/seed + `Clearable.tryClear`）并 `setBlock(AIR, 3)`，每 16 块（从第 1 块起）发 `levelEvent(null, 2001, pos, Block.getId(state))`
-      - 全局每 tick 预算：最多破坏 400 块、最多检查约 4000 个候选方块；按 carver **时间片轮转**公平分配（每轮每任务 ≤32 块/≤256 次检查），避免超长任务饿死其他玩家；最多保留 8 个 carver，同一玩家再次释放时替换其未完成旧 carver；区块卸载则跳过；波前结束后 carver 可继续用预算清空剩余已激活区块；服务器停止/玩家断开清理相应引用（carver 不持有玩家实体；仅保存 feet BlockPos 与 owner UUID 用于管理）
+      - 释放时基于在线玩家 `PlayerList.getViewDistance()` 枚举各玩家周围已加载区块（按 `ServerChunkCache.getChunkNow(cx, cz)` 确认，不触发加载）：用 X/Z 与 Y 适中外扩后的区块盒做**精确射线-盒 slab 相交**保守筛选不漏块，再用**未外扩区块盒 + 候选 Y 范围**计算投影 `[minProj, maxProj]` 剔除 origin 后方/通道末端外区块，并以 `entryT = clamp(minProj, 0, length)` 作为区块激活时刻；由外扩 slab 的 `tRange` 推导射线 y 范围 ±`width*sqrt(1-dir.y²)+1` 得到每区块 Y 子范围，扫描步进按 `dir.y` 方向（向下射线从高到低）
+      - 波前推进到区块 `entryT` 时激活该区块；对激活区块扫描 16×16×该区块 Y 子范围：保留 3×3 整列安全区（以释放时玩家 `blockPosition()` 为准）、平头圆柱垂直距离 ≤ width²；**方块投影 t 大于当前 `frontDistance` 时暂停该游标并退还检查配额（波前到达后再处理，避免提前破坏）**；`worldBorder.isWithinBounds`、`level.isLoaded`、非空气、非流体、`getDestroySpeed >= 0`、非 `WITHER_IMMUNE`；通过后清空容器/战利品表（`RandomizableContainer` 清 lootTable/seed + `Clearable.tryClear`）并 `setBlock(AIR, 3)`，每 16 块（从第 1 块起）发 `levelEvent(null, 2001, pos, Block.getId(state))`
+      - 全局每 tick 预算：最多破坏 400 块、最多检查约 4000 个候选方块；按 carver **轮转并依剩余任务数动态分配时间片**（每轮每任务按剩余预算均分），避免超长任务饿死其他玩家；最多保留 8 个 carver，同一玩家再次释放时替换其未完成旧 carver；区块卸载则跳过；波前结束后 carver 可继续用预算清空剩余已激活区块；服务器停止/玩家断开清理相应引用（carver 不持有玩家实体；仅保存 feet BlockPos 与 owner UUID 用于管理）
     - **粒子/音效**：起始（start 时）在起点生成完整法阵（`STYLE_SIGIL`，scale=min(width,64)）+ 起点爆炸粒子；每 tick 在 `front = origin + direction * currDist` 生成 `STYLE_SHOCKWAVE`（scale=min(width,64)，法线 `-direction`）与适量原版粒子（DUST/END_ROD/ELECTRIC_SPARK/FLAME/SOUL_FIRE_FLAME/GUST，按 tier；环形尘土点数 ≤12）；若单 tick 步长 > 8 格，在扫过区间中点额外生成 1 个轻量 `STYLE_RING`/尘土标记（限制并发 quad）；最后一 tick 在终点生成爆炸/音爆（tier≥3/4）粒子；所有粒子按发射点附近 64 格筛选观察者，用 `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发送（沿用 v4 major 修复方式并泛化到蓄力/波前）
     - 结束：移除波前记录；`sendShake` 与 `playReleaseSounds` 在释放时播放（沿用 v4）
   - 蓄力阶段粒子发送：竖直法阵 scale 最大 64 时圆心可能高于玩家 60+ 格，超过原版 32 格广播半径；蓄力圆环/风场边界/竖直法阵/尘埃粒子的发送统一使用按玩家位置 64 格筛选观察者 + `overrideLimiter` 包发送（修复 v3 既有 tier4 风场尘埃 32.5 格问题）。原版粒子参数/数量保持 v4 或小幅调整
@@ -181,7 +181,7 @@
 | 已加载区块无公开全量枚举 API | 用各在线玩家 `viewDistance` 范围 + `ServerChunkCache.getChunkNow/hasChunk` 收集候选，再按通道几何筛选；文档注明未覆盖无玩家的强制加载区块 |
 | 波前伤害重复命中/漏判 | 波前区间用实体半径扩展相交判定，`UUID` 去重；首 tick 处理 at 0 段；结束前清除状态 |
 | 自定义效果触发原版冻结伤害 / 跳跃提升绕过 / CME | 冻结刻度保持 `required - 1` 避免 `isFullyFrozen` 触发原版 freeze 伤害；通过服务器任务队列延迟移除 `MobEffects.JUMP` 避免 tickEffects 迭代 CME；使用 `ADD_MULTIPLIED_TOTAL`/`ADD_VALUE` |
-| 流式 carver 漏块/顺序错误/饥饿 | 区块候选改用精确射线-盒 slab 相交与真实方向 Y 子范围；预算按 carver 时间片轮转；限制最多 8 个 carver，同一玩家新释放替换旧 carver |
+| 流式 carver 漏块/超前破坏/顺序错误/饥饿 | 外扩盒 slab 保守包含 + 未外扩盒投影剔除与 entryT；扫描时 `t > frontDistance` 暂停；预算按剩余任务数动态时间片轮转；限制最多 8 个 carver，同一玩家新释放替换旧 carver |
 | 超出 32 格粒子不可见 | 所有蓄力/波前粒子走观察者筛选 + `ClientboundLevelParticlesPacket(overrideLimiter=true)` 发包 |
 | 视觉 scale 64 过绘/性能 | 波前每 tick 1 个 style2，最多 20 并发；法阵模板 ~500 quad 可接受；overdraw 由审查评估 |
 | 波前较长导致延迟命中体验 | 速度 2 格/tick，≥80 格时 40 tick 跨完；击退/点燃/音效即时起点反馈；可调整常量 |
