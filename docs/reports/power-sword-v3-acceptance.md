@@ -3,7 +3,8 @@
 - 分支：`feat/power-sword-v3`
 - PR：#3 https://github.com/PYmili/real-power/pull/3
 - 基线：`main @ 6f81a54`
-- 功能提交：`469b3b2` + 审查修复 `e96cf7f`、`35ffad4`
+- 功能提交：`469b3b2` + 审查修复 `e96cf7f`、`35ffad4` + 文档 `7b9efa8`
+- 合并提交：`48fa21a`（PR #3，2026-12-15）
 - 计划：`docs/plans/power-sword-v3.md`
 
 ## 1. 交付内容
@@ -56,6 +57,11 @@
 | minor | 验收报告未入库/审查结论待补 | 合并前随修复提交入库并更新最终结论 |
 
 复核结果：三位审查代理复核后均确认 **无剩余阻断项，可合并**（核心玩法两项 major、性能安全四项 major 均已关闭；粒子资源无 major）。复核非阻断 caveat：冻结因原版衰减时序不触发冻伤（已文档化为视觉+减速冻结）；切槽取消仍可无冷却获得最多约 4 秒风场；竖直预览法阵圆心按半径贴地，与脚底轴通道存在视觉错位；多人同时蓄力时冻结元数据/速度同步仍建议观察带宽。
+
+## 3.1 CI 门禁结果
+
+- GitHub Actions `build` workflow（push 与 pull_request 各一条）均为 `success`。
+- 修复后重新执行 `./gradlew build` 与 `./gradlew runClient` 冒烟（15:14 进入世界 `test`，Player224 登录加入，无异常/粒子错误）。
 
 ## 4. 验收结果
 
