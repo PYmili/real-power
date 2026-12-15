@@ -59,10 +59,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 public class PowerSwordItem extends SwordItem {
@@ -70,8 +68,14 @@ public class PowerSwordItem extends SwordItem {
 
 	private static final int MAX_CHARGE_TICKS = 100;
 	private static final int MIN_RELEASE_TICKS = 20;
-	private static final int MAX_CHARGE_LEVELS = 40;
+	private static final int MAX_CHARGE_LEVELS = 400;
 	private static final int COOLDOWN_TICKS = 60;
+
+	// 冲击波长度/宽度按蓄力等级指数增长，并限制在安全上界内
+	private static final double MIN_LENGTH = 10.0;
+	private static final double MAX_LENGTH = 48.0;
+	private static final double MIN_WIDTH = 1.5;
+	private static final double MAX_WIDTH = 12.0;
 
 	private static final int HEALTH_DRAIN_INTERVAL = 20;
 	private static final float HEALTH_DRAIN_AMOUNT = 2.0f;
@@ -86,7 +90,7 @@ public class PowerSwordItem extends SwordItem {
 
 	private static final ResourceLocation CHARGE_SLOW_ID = RealPower.id("power_sword_charge_slow");
 
-	// 阶段 0..4（tier 0 为未蓄力，1..4 对应 40 级蓄力分层）
+	// 阶段 0..4（tier 0 为未蓄力，1..4 对应 400 级蓄力分层，每 100 级一档）
 	private static final int[] STAGE_FIRE_TICKS = {0, 40, 80, 120, 200};
 	private static final int[] STAGE_COLORS = {0x7B2CBF, 0x9D4EDD, 0xFF2D6F, 0xFF9F1C, 0xFFE066};
 
@@ -96,7 +100,7 @@ public class PowerSwordItem extends SwordItem {
 
 	// 记录开始蓄力时所在的快捷栏槽位（-1 表示副手），用于识别切换到另一把力量之剑。
 	private static final Map<UUID, Integer> CHARGE_SOURCE_SLOT = new HashMap<>();
-	// 大批量地形破坏按 tick 分批执行，避免半径 8 时单 tick 数千次方块更新造成 TPS 尖峰。
+	// 大批量地形破坏按 tick 分批执行，避免最大范围时单 tick 数千次方块更新造成 TPS 尖峰。
 	private static final Deque<DestructionBatch> DESTRUCTION_QUEUE = new ArrayDeque<>();
 
 	public PowerSwordItem(Item.Properties properties) {
@@ -276,6 +280,10 @@ public class PowerSwordItem extends SwordItem {
 		if (ticks > 0 && ticks <= MAX_CHARGE_TICKS && chargeLevel >= 1 && (ticks & 1) == 0) {
 			applyWindField(level, player, tier, ticks);
 		}
+		// 风场边界法阵：与真实风场生效窗口一致，每 8 tick 刷新一次
+		if (ticks > 0 && ticks <= MAX_CHARGE_TICKS && chargeLevel >= 1 && ticks % 8 == 0) {
+			spawnWindBoundaryCircle(level, player, tier);
+		}
 
 		if (!player.isCreative() && ticks > 0 && ticks <= MAX_CHARGE_TICKS && ticks % HEALTH_DRAIN_INTERVAL == 0) {
 			float health = player.getHealth();
@@ -318,29 +326,32 @@ public class PowerSwordItem extends SwordItem {
 			return 0;
 		}
 		return 1 + (int) ((long) (Math.min(chargeTicks, MAX_CHARGE_TICKS) - MIN_RELEASE_TICKS)
-				* (MAX_CHARGE_LEVELS - 1) / 80);
+				* (MAX_CHARGE_LEVELS - 1) / (MAX_CHARGE_TICKS - MIN_RELEASE_TICKS));
 	}
 
 	private static int tierFor(int level) {
 		if (level <= 0) {
 			return 0;
 		}
-		return Math.min(4, 1 + (level - 1) / 10);
+		return Math.min(4, 1 + (level - 1) / 100);
 	}
 
 	private static float damageFor(int level) {
 		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
-		return 20.0f + 80.0f * ((clamped - 1) / 39.0f);
+		return 20.0f + 80.0f * ((clamped - 1) / (float) (MAX_CHARGE_LEVELS - 1));
+	}
+
+	private static double chargeProgress(int level) {
+		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
+		return (clamped - 1) / (double) (MAX_CHARGE_LEVELS - 1);
 	}
 
 	private static double lengthFor(int level) {
-		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
-		return 10.0 + 20.0 * ((clamped - 1) / 39.0);
+		return MIN_LENGTH * Math.pow(MAX_LENGTH / MIN_LENGTH, chargeProgress(level));
 	}
 
 	private static double widthFor(int level) {
-		int clamped = Math.max(1, Math.min(MAX_CHARGE_LEVELS, level));
-		return 1.5 + 2.0 * ((clamped - 1) / 39.0);
+		return MIN_WIDTH * Math.pow(MAX_WIDTH / MIN_WIDTH, chargeProgress(level));
 	}
 
 	private static void ensureChargeSlow(ServerPlayer player) {
@@ -358,9 +369,28 @@ public class PowerSwordItem extends SwordItem {
 		}
 	}
 
+	private static float groundCircleScaleFor(int tier) {
+		return 5.0f * (1.6f + 0.5f * tier);
+	}
+
+	private static double windRadiusFor(int tier) {
+		return 5.0 * (4.5 + 0.5 * tier);
+	}
+
 	private static void spawnChargeCircle(ServerLevel level, ServerPlayer player, int tier) {
-		float scale = 5.0f * (1.6f + tier * 0.5f);
-		level.sendParticles(new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, 0.0f, 1.0f, 0.0f),
+		float scale = groundCircleScaleFor(tier);
+		level.sendParticles(
+				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, 0.0f, 1.0f, 0.0f,
+						PowerCircleParticleOptions.STYLE_SIGIL),
+				player.getX(), player.getY() + 0.04, player.getZ(),
+				1, 0.0, 0.0, 0.0, 0.0);
+	}
+
+	private static void spawnWindBoundaryCircle(ServerLevel level, ServerPlayer player, int tier) {
+		float scale = (float) windRadiusFor(tier);
+		level.sendParticles(
+				new PowerCircleParticleOptions(0x8FE8FF, scale, 0.0f, 1.0f, 0.0f,
+						PowerCircleParticleOptions.STYLE_RING),
 				player.getX(), player.getY() + 0.04, player.getZ(),
 				1, 0.0, 0.0, 0.0, 0.0);
 	}
@@ -384,12 +414,13 @@ public class PowerSwordItem extends SwordItem {
 		// 抬高圆心使法阵最低点贴近地面，避免高蓄力时穿入地面；法线朝向玩家避免背面镜像
 		double y = player.getY() + Math.max(1.0, scale * 1.05 + 0.15);
 		level.sendParticles(
-				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, (float) -forwardX, 0.0f, (float) -forwardZ),
+				new PowerCircleParticleOptions(STAGE_COLORS[tier], scale, (float) -forwardX, 0.0f, (float) -forwardZ,
+						PowerCircleParticleOptions.STYLE_SIGIL),
 				x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
 	}
 
 	private static void applyWindField(ServerLevel level, ServerPlayer player, int tier, int ticks) {
-		double radius = 5.0 * (4.5 + 0.5 * tier);
+		double radius = windRadiusFor(tier);
 		double radiusSq = radius * radius;
 		// 每 2 tick 施加一次，强度做补偿
 		double baseStrength = (0.10 + 0.04 * tier) * 1.5;
@@ -531,8 +562,20 @@ public class PowerSwordItem extends SwordItem {
 					8, orbitRadius * 0.8, 0.9, orbitRadius * 0.8, 0.03);
 		}
 
+		// 沿脚底法阵边缘旋转的尘埃火花（复用蓄力粒子调用节奏，每 2 tick 一次）
+		int edgePoints = 4 + tier;
+		double edgeRadius = groundCircleScaleFor(tier) * 0.92;
+		DustParticleOptions edgeDust = new DustParticleOptions(
+				mixWithWhite(STAGE_COLORS[tier], 0.65f), 0.85f + tier * 0.1f);
+		for (int i = 0; i < edgePoints; i++) {
+			double angle = -ticks * 0.18 + i * (Math.PI * 2.0 / edgePoints);
+			double x = pos.x + Math.cos(angle) * edgeRadius;
+			double z = pos.z + Math.sin(angle) * edgeRadius;
+			level.sendParticles(edgeDust, x, pos.y + 0.12, z, 1, 0.0, 0.0, 0.0, 0.0);
+		}
+
 		// 风场环绕气流：沿磁场半径分布的尘埃/风粒子，随阶段增强
-		double windRadius = 5.0 * (4.5 + 0.5 * tier);
+		double windRadius = windRadiusFor(tier);
 		int windPoints = 4 + tier;
 		DustParticleOptions windDust = new DustParticleOptions(
 				tier >= 3 ? 0xB8F4FF : 0xE6FBFF, 0.8f + tier * 0.15f);
@@ -552,6 +595,16 @@ public class PowerSwordItem extends SwordItem {
 					pos.x, pos.y + 0.8, pos.z,
 					1 + tier, windRadius * 0.35, 0.5, windRadius * 0.35, 0.0);
 		}
+	}
+
+	private static int mixWithWhite(int color, float amount) {
+		int r = (color >> 16) & 0xFF;
+		int g = (color >> 8) & 0xFF;
+		int b = color & 0xFF;
+		r = (int) (r + (255 - r) * amount);
+		g = (int) (g + (255 - g) * amount);
+		b = (int) (b + (255 - b) * amount);
+		return (r << 16) | (g << 8) | b;
 	}
 
 	private static void playWindSound(ServerLevel level, ServerPlayer player, int chargeTicks, int tier) {
@@ -722,7 +775,8 @@ public class PowerSwordItem extends SwordItem {
 		int maxZ = Mth.floor(Math.max(origin.z, end.z) + margin);
 
 		double widthSq = width * width;
-		Set<BlockPos> toBreak = new HashSet<>();
+		// 每个 (x,y,z) 仅遍历一次，无重复坐标，直接用 List 避免 HashSet 去重开销
+		List<BlockPos> toBreak = new ArrayList<>();
 
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
@@ -763,7 +817,7 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		if (!toBreak.isEmpty()) {
-			DESTRUCTION_QUEUE.addLast(new DestructionBatch(level, new ArrayList<>(toBreak)));
+			DESTRUCTION_QUEUE.addLast(new DestructionBatch(level, toBreak));
 		}
 	}
 
@@ -820,7 +874,7 @@ public class PowerSwordItem extends SwordItem {
 			Vec3 origin, Vec3 direction, double length, double width) {
 		Vec3 end = origin.add(direction.scale(length));
 		int color = STAGE_COLORS[tier];
-		float dustScale = 1.2f + tier * 0.35f;
+		float dustScale = (float) Math.min(4.0, 1.2 + tier * 0.35 + width * 0.08);
 		DustParticleOptions dust = new DustParticleOptions(color, dustScale);
 		DustParticleOptions whiteDust = new DustParticleOptions(0xFFFFFF, dustScale);
 
@@ -838,15 +892,16 @@ public class PowerSwordItem extends SwordItem {
 		}
 
 		// 沿直线通道每个分段点生成朝向法阵、能量环与展开粒子
-		int segments = Math.max(1, Mth.floor(length / 4.0 + 0.5));
-		int ringPoints = 8 + tier * 2;
+		int segments = Math.max(1, Math.min(12, Mth.floor(length / 4.0 + 0.5)));
+		int ringPoints = Math.min(32, 8 + tier * 2 + (int) Math.round(width * 1.5));
 		double ringRadius = width * 0.85;
 		for (int i = 0; i <= segments; i++) {
 			double t = length * i / segments;
 			Vec3 p = origin.add(direction.scale(t));
 			level.sendParticles(
 					new PowerCircleParticleOptions(color, (float) width,
-							(float) -direction.x, (float) -direction.y, (float) -direction.z),
+							(float) -direction.x, (float) -direction.y, (float) -direction.z,
+							PowerCircleParticleOptions.STYLE_SIGIL),
 					p.x, p.y, p.z, 1, 0.0, 0.0, 0.0, 0.0);
 
 			for (int j = 0; j < ringPoints; j++) {
