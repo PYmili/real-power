@@ -53,16 +53,18 @@ angle = rotationOffset + age * speed
 
 ### 3.2 消除残影 + 连续完整 360° 旋转
 
-1. **单粒子覆盖整个可见周期（同位置始终只有 1 个模板粒子）**
+> 审查修订：首版实现把生成间隔也改为 10 tick 使同位置仅 1 个粒子，独立审查指出单粒子 + `sin` 全程包络会让整座法阵每 0.5 秒明灭（2Hz）且网络/低帧抖动时可能出现整帧空隙。现改为「同相位对齐副本交叉淡入 + 几何/脉冲固定由世界时钟驱动」：保留每 4 tick 刷新、粒子寿命 10 tick（同位置 2–3 个副本），所有副本角度、尺寸、脉冲环完全重合，只靠各自生命周期包络叠化，既无错位残影也无闪烁/空隙，且移动/转头更新更跟手。
+
+1. **对齐副本交叉淡入（寿命 10 tick、刷新间隔 4 tick）**
    - 定义共享常量 `PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS = 10`。
-   - 服务端：`CHARGE_CIRCLE_INTERVAL`（地面/朝向步下与朝向法阵）由 4 改为该常量；风场边界环生成节奏由每 8 tick 改为每 10 tick。
-   - 客户端：`STYLE_BAGUA_1..5` 与 `STYLE_RING` 的粒子寿命设为 10 tick；旧 `STYLE_SIGIL`/`STYLE_SHOCKWAVE` 保持 20 tick。
-   - 10 tick 生命周期包络 `sin(progress*π)` 仍然平滑淡入淡出（0→最盛→0），但旧粒子结束与新粒子生成首尾相接，不再有 5 份错位叠影。
-2. **绝对时间连续旋转，不再随粒子出生复位**
-   - 粒子构造时记录 `spawnGameTime = level.getGameTime()`；新样式角度改为：
-     `angle = rotationOffset + (spawnGameTime + interpolatedAge) * speed`（double 计算并取模 2π 后求 cos/sin）。
-   - 新粒子在任意时刻与上一粒子处在同一连续世界时间基准上，角度不回跳，长期累积可完整旋转 360°、720°…
-   - 旧 SIGIL/SHOCKWAVE 仍用 `rotationOffset + age*speed`，避免改变释放特效既有表现。
+   - 服务端：`CHARGE_CIRCLE_INTERVAL = 4`（地面/朝向法阵与风场边界环均每 4 tick 刷新一次）；粒子寿命 10 tick ⇒ 任意时刻同位置存活 2–3 个副本，6 tick 余量避免包延迟/低客户端 TPS 时整帧消失。
+   - 客户端：`STYLE_BAGUA_1..5` 与 `STYLE_RING` 的粒子寿命 = 10 tick；旧 `STYLE_SIGIL`/`STYLE_SHOCKWAVE` 保持 20 tick。
+   - 连续样式固定 `halfSize = radius * 0.98`（取消按粒子年龄的 0.94→1.02 呼吸缩放）；脉冲环 `pulseScale/pulseFade` 改由绝对世界时钟 `absoluteTime % lifetime` 驱动；所有副本的旋转、尺寸、脉冲相位完全相同，几何逐顶点重合，只叠加不同相位的生命周期包络，视觉上是一张稳定清晰的阵盘，不再有错位拖影/重影。
+2. **绝对时间连续旋转（与出生位置/视角无关）**
+   - 粒子构造时记录 `spawnGameTime = level.getGameTime()`；连续样式 `rotationOffset = 0`（不再使用出生点位置哈希，移动或转动视角导致阵盘重生时相位也不重置）；角度：
+     `angle = (spawnGameTime + interpolatedAge) * speed`（double 计算并取模 2π 后求 cos/sin）。
+   - 同位置/移动中生成的新旧副本共享同一世界时间相位，角度不回跳，长期累积可完整旋转 360°、720°…；静态时 2–3 个副本重合叠化。
+   - 旧 SIGIL/SHOCKWAVE 仍保留出生位置哈希 `rotationOffset` 与原 `rotationOffset + age*speed` 公式，避免改变释放特效既有表现。
 3. **新的层角速度（每层独立、正反交替、均可在数秒内完成整圈 360°）**
 
 | 层 | 内容 | 角速度 rad/tick | 360° 周期 |
@@ -82,7 +84,7 @@ angle = rotationOffset + age * speed
    - `app.js` 生命周期 `TICKS` 由 20 改为 10（滑块 0–10，5 为最盛），与游戏内 10 tick 生命一致；
    - 增加不随生命周期归零的连续旋转时钟 `rotationTime`（播放时累加），层角度用 `rotationTime * speed`，播放时跨生命周期循环连续旋转；暂停/关闭旋转时停住或归零；
    - 按模板 JSON 的 `baseColor`/`ringColors` 逐层着色，底光取当前最外层颜色；底部阶段条可展示对应颜色点；
-   - 文案/aria 时间格式更新为 0–10 tick，README 说明预览近似范围与新旋转机制。
+   - 文案/aria 时间格式更新为 0–10 tick，README 说明预览为单粒子生命周期视角（游戏内稳态为 2–3 个同相位对齐副本叠化）、近似底光范围与新旋转机制。
 
 ## 4. 非目标
 
@@ -106,8 +108,8 @@ angle = rotationOffset + age * speed
 
 - [ ] 组件逐层颜色唯一不重复：模板 JSON 含 `baseColor` 与 `ringColors`，基准 + 5 重外环共 6 个互不相同的颜色；阶段 N+1 只追加 1 个新外环颜色且前序颜色不变；校验脚本覆盖。
 - [ ] 游戏内颜色：蓄力法阵按层着色（底光随最外层阶段色）；`colorFor` 阶段颜色与 `BaguaPalette` 一致，无循环重复。
-- [ ] 残影消除：同位置同时存活的阵盘粒子数从 5（地面/朝向）与 3（风场边界）降为 1；地面/朝向/风场边界生成间隔与寿命一致（10 tick）；旧样式不变。
-- [ ] 旋转连续：新样式角度基于 `spawnGameTime + age + partialTick`（double 取模），跨粒子不重置；每层角速度至少可在 9 秒内完成完整 360°；数值模拟验证 20 个连续生成粒子在循环边界角度连续且累计旋转 >360°。
-- [ ] 预览页：0–10 tick 生命周期、连续旋转跨循环不回跳、逐层颜色与 JSON/Java 一致、无控制台错误、桌面 1442 与移动 390 无溢出、自动播放 aria 刷新正常、lint 0 FAIL/0 WARN；重拍 3 张截图。
+- [ ] 残影消除：同位置同时存活的阵盘副本为 2–3 个（10 tick 寿命 / 4 tick 间隔），但旋转/尺寸/脉冲相位完全对齐，仅生命周期包络叠化，几何重合无错位重影、无整帧空隙/2Hz 整体明灭；旧样式行为不变。
+- [ ] 旋转连续：新样式角度基于 `spawnGameTime + age + partialTick`（double 取模、`rotationOffset=0`），跨粒子/移动/转头不重置；每层角速度至少可在 9 秒内完成完整 360°；数值模拟验证 20 个连续生成粒子在循环边界角度连续且累计旋转 >360°。
+- [ ] 预览页：0–10 tick 单粒子生命周期、连续旋转跨循环不回跳、逐层颜色与 JSON/Java 一致、跨阶段颜色/速度前缀校验补强、无控制台错误、桌面 1442（色卡置于左列下方保持左右平衡）与移动 390 无溢出、自动播放 aria 刷新正常、lint 0 FAIL/0 WARN；更新 3 张截图。
 - [ ] `./gradlew build` 通过；`runClient` 冒烟进世界无 ERROR/Exception；独立导出与提交 JSON 逐字节一致。
 - [ ] 独立审查无剩余 blocker/major，修复项复核；README/CLAUDE 同步；CI 通过并合并至 main。

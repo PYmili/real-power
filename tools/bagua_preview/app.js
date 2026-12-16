@@ -300,6 +300,33 @@
       template.stage = stageNumber;
       return template;
     });
+    for (let i = 1; i < stages.length; i++) {
+      const prev = stages[i - 1];
+      const curr = stages[i];
+      if (curr.baseColor.toLowerCase() !== prev.baseColor.toLowerCase()) {
+        throw new Error(`「${curr.name}」baseColor 与上一阶段不一致`);
+      }
+      if (curr.ringColors.length !== prev.ringColors.length + 1) {
+        throw new Error(`「${curr.name}」ringColors 应只在上一阶段基础上新增 1 个颜色`);
+      }
+      const known = new Set([
+        prev.baseColor.toLowerCase(),
+        ...prev.ringColors.map((hex) => hex.toLowerCase()),
+      ]);
+      for (let r = 0; r < prev.ringColors.length; r++) {
+        if (curr.ringColors[r].toLowerCase() !== prev.ringColors[r].toLowerCase()) {
+          throw new Error(`「${curr.name}」ringColors[${r}] 改写了已有外环颜色`);
+        }
+      }
+      const added = curr.ringColors[curr.ringColors.length - 1].toLowerCase();
+      if (known.has(added)) {
+        throw new Error(`「${curr.name}」新增外环颜色 ${curr.ringColors[curr.ringColors.length - 1]} 与已有颜色重复`);
+      }
+      if (curr.speeds.length !== prev.speeds.length + 1
+        || prev.speeds.some((speed, index) => curr.speeds[index] !== speed)) {
+        throw new Error(`「${curr.name}」layerSpeeds 应只在上一阶段基础上追加 1 层且不改写已有速度`);
+      }
+    }
     let wind = null;
     if (root.windRing) {
       wind = normalizeTemplate(root.windRing, '祥云风纹', false, WIND_COLOR);

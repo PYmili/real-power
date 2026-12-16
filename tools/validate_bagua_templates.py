@@ -26,7 +26,7 @@ AREA_EPS = 1.0e-6
 CROSS_EPS = 1.0e-9
 MAX_FULL_TURN_TICKS = 180.0
 FULL_TURN_TOLERANCE = 0.5
-HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 class ValidationError(Exception):
@@ -43,7 +43,7 @@ def is_number(value: object) -> bool:
 
 
 def parse_hex_color(value: object, message: str) -> str:
-    require(isinstance(value, str) and HEX_COLOR_RE.match(value) is not None,
+    require(isinstance(value, str) and HEX_COLOR_RE.fullmatch(value) is not None,
             f"{message}: 颜色 {value!r} 不是合法 #RRGGBB")
     return value.upper()
 
@@ -242,6 +242,8 @@ def main() -> int:
 
     wind = data.get("windRing")
     require(isinstance(wind, dict), "缺少 windRing")
+    require("baseColor" not in wind and "ringColors" not in wind,
+            "windRing 不应包含 baseColor/ringColors 调色板字段（使用 Options color）")
     wind_summary = validate_template(f"windRing ({wind.get('name')})", wind, 2)
     require(wind_summary["quadCount"] <= 260, "windRing quad 数超过 260")
 

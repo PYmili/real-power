@@ -83,8 +83,8 @@ public class PowerSwordItem extends SwordItem {
 	private static final int PARTICLE_INTERVAL = 2;
 	private static final int CHARGE_SOUND_INTERVAL = 10;
 	private static final int WIND_SOUND_INTERVAL = 15;
-	// 与八卦阵盘/风纹粒子寿命一致，避免同位置多个阵盘粒子叠影
-	private static final int CHARGE_CIRCLE_INTERVAL = PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS;
+	// 每 4 tick 刷新一次阵盘：配合 10 tick 粒子寿命形成 2~3 个同相位对齐副本的平滑叠化（无错位叠影/无闪烁空隙）
+	private static final int CHARGE_CIRCLE_INTERVAL = 4;
 
 	private static final int MAX_WIND_TARGETS = 128;
 
@@ -280,9 +280,8 @@ public class PowerSwordItem extends SwordItem {
 		if (ticks > 0 && chargeLevel >= 1 && (ticks & 1) == 0) {
 			applyWindField(level, player, tier, ticks);
 		}
-		// 风场边界法阵按粒子寿命周期刷新，保证同位置仅 1 个存活粒子
-		if (ticks > 0 && chargeLevel >= 1
-				&& ticks % PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS == 0) {
+		// 风场边界法阵与阵盘同频刷新，同相位对齐副本平滑叠化
+		if (ticks > 0 && chargeLevel >= 1 && ticks % CHARGE_CIRCLE_INTERVAL == 0) {
 			spawnWindBoundaryCircle(level, player, tier);
 		}
 

@@ -28,6 +28,8 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float PULSE_ALPHA_FADE = 0.65f;
 	private static final float LAYER_NORMAL_STEP = 0.003f;
 	private static final float LAYER_NORMAL_RADIUS_FACTOR = 0.12f;
+	// 连续旋转样式（八卦阵盘/祥云风纹）固定阵盘尺度为峰值的 0.98×，同名叠副本尺寸一致，避免缩放重影
+	private static final float CONTINUOUS_HALF_SIZE = 0.98f;
 	private static final float TWO_PI = (float) (Math.PI * 2.0);
 	private static final double TWO_PI_D = Math.PI * 2.0;
 	private static final float PI_F = (float) Math.PI;
@@ -125,12 +127,17 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		this.continuousRotation = bagua || style == PowerCircleParticleOptions.STYLE_RING;
 		this.layerCos = new float[this.layerSpeeds.length];
 		this.layerSin = new float[this.layerSpeeds.length];
-		// 固定相位 + 由位置决定的哈希，保证所有客户端与叠层法阵旋转一致
-		float offset = (float) ((x * 1.7 + y * 0.9 + z * 2.3) % Mth.TWO_PI);
-		if (offset < 0.0f) {
-			offset += Mth.TWO_PI;
+		if (this.continuousRotation) {
+			// 连续世界时钟相位与位置/视角无关：移动或转头导致阵盘重生时角度仍连续，不会按出生点哈希重置
+			this.rotationOffset = 0.0f;
+		} else {
+			// 旧样式保持原行为：由出生位置决定的固定相位哈希
+			float offset = (float) ((x * 1.7 + y * 0.9 + z * 2.3) % Mth.TWO_PI);
+			if (offset < 0.0f) {
+				offset += Mth.TWO_PI;
+			}
+			this.rotationOffset = offset;
 		}
-		this.rotationOffset = offset;
 
 		int layerCount = this.layerSpeeds.length;
 		this.layerPrimaryR = new float[layerCount];
@@ -206,10 +213,26 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		if (envelope <= 0.0f) {
 			return;
 		}
-		float halfSize = this.radius * (0.94f + 0.08f * progress);
 		float time = (float) interpolatedAge;
-		float pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
-		float pulseFade = 1.0f - PULSE_ALPHA_FADE * progress;
+		double absoluteTime = (double) this.spawnGameTime + interpolatedAge;
+		float halfSize;
+		float pulseScale;
+		float pulseFade;
+		if (this.continuousRotation) {
+			// 同相位叠副本共享固定尺度与同一世界时钟脉冲相位：几何完全重合，只靠各自生命周期包络交叉淡入淡出
+			halfSize = this.radius * CONTINUOUS_HALF_SIZE;
+			double cycle = absoluteTime % this.lifetime;
+			if (cycle < 0.0) {
+				cycle += this.lifetime;
+			}
+			float pulseProgress = (float) (cycle / this.lifetime);
+			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * pulseProgress;
+			pulseFade = 1.0f - PULSE_ALPHA_FADE * pulseProgress;
+		} else {
+			halfSize = this.radius * (0.94f + 0.08f * progress);
+			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
+			pulseFade = 1.0f - PULSE_ALPHA_FADE * progress;
+		}
 
 		Vec3 cameraPos = camera.getPosition();
 		double worldX = Mth.lerp(partialTick, this.xo, this.x);
@@ -351,10 +374,9 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		float[] sinTable = this.layerSin;
 		int layerCount = speeds.length;
 		if (this.continuousRotation) {
-			// 连续世界时钟：不同时间生成的同位置粒子共享绝对相位，跨粒子无缝旋转
-			double absoluteTime = (double) this.spawnGameTime + interpolatedAge;
+			// 连续世界时钟：同位置/移动中生成的副本共享绝对相位，跨粒子无缝旋转
 			for (int i = 0; i < layerCount; i++) {
-				double angle = this.rotationOffset + absoluteTime * speeds[i];
+				double angle = absoluteTime * speeds[i];
 				angle %= TWO_PI_D;
 				if (angle < 0.0) {
 					angle += TWO_PI_D;
