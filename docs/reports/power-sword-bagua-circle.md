@@ -3,8 +3,8 @@
 - 分支：`feat/power-sword-bagua-circle`
 - PR：#10 https://github.com/PYmili/real-power/pull/10
 - 基线：`main @ ce2aa4e`
-- 提交：`59fe4ab`（计划）、`8143ac8`（核心实现）、`4eab7d7`（预览与校验工具）、`a44a5af`（审查修复）、文档/报告提交见合并后最终记录
-- 合并提交：待合并
+- 提交：`59fe4ab`（计划）、`8143ac8`（核心实现）、`4eab7d7`（预览与校验工具）、`a44a5af`（审查修复）、`5f84273` + `d6ee23f`（文档与报告）；合并后收尾文档提交见 `git log` 最新提交
+- 合并提交：`6f74c40`（PR #10，2026-12-16）
 - 计划：`docs/plans/power-sword-bagua-circle.md`
 
 ## 1. 用户需求与落实
@@ -159,7 +159,7 @@ windRing (祥云风纹)            236   2   1.023  6.379e-04    40  [160, 76]
 - [x] `./gradlew build` 通过；`runClient` 冒烟无 ERROR/Exception 且进入世界成功。
 - [x] `chrome-devtools` 实测桌面/移动视口、阶段/风场/时间控件、控制台与截图；`lint.mjs` 0 FAIL / 0 WARN。
 - [x] 两轮独立子代理审查（见 4.4）无剩余 blocker/major。
-- [ ] PR #10 CI 通过并合并至 main，计划状态更新为已合并。
+- [x] PR #10 CI 通过并合并至 main，计划状态更新为已合并。最终 PR head `d6ee23f` 的 push / pull_request 两条 build 均 `success`；合并提交 `6f74c40`；本地 `main` 与 `origin/main` 已同步。
 
 ## 6. 已知限制
 

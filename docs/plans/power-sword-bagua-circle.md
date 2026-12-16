@@ -2,7 +2,7 @@
 
 > 分支：`feat/power-sword-bagua-circle`
 > 基线：`main @ ce2aa4e`
-> 状态：验收通过（待合并）
+> 状态：已合并（merge commit `6f74c40`，PR #10，2026-12-16）
 > 验收报告：`docs/reports/power-sword-bagua-circle.md`
 
 ## 1. 目标
@@ -103,4 +103,4 @@
 - [x] `./gradlew build` 成功；`runClient` 冒烟进入世界无 ERROR/WARN 且粒子正常初始化。
 - [x] 独立审查无剩余 blocker/major；修复项已复核。
 - [x] README/CLAUDE.md 同步；验收报告记录命令、截图与已知限制。
-- [ ] CI 通过，PR 合并至 main 并同步清理。
+- [x] CI 通过，PR 合并至 main 并同步清理。最终 PR head `d6ee23f` 的 push / pull_request 两条 build 均 success；合并提交 `6f74c40`。
