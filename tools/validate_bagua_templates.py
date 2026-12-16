@@ -19,9 +19,10 @@ ALPHA_INDEX = 10
 DEPTH_INDEX = 11
 PULSE_INDEX = 12
 ROLES = ("primary", "accent", "deep")
-MAX_QUADS = 900
+MAX_QUADS = 1150
 MAX_RADIUS = 1.85
 AREA_EPS = 1.0e-6
+CROSS_EPS = 1.0e-9
 
 
 class ValidationError(Exception):
@@ -33,11 +34,16 @@ def require(condition: bool, message: str) -> None:
         raise ValidationError(message)
 
 
-def quad_areas(quads: list[float]) -> tuple[float, float, int]:
-    """返回 (最小正面积, 最大面积, 反向绕序数量)。"""
+def is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def quad_areas(quads: list[float]) -> tuple[float, float, int, int]:
+    """返回 (最小正面积, 最大面积, 反向/退化数量, 非凸数量)。"""
     min_area = math.inf
     max_area = 0.0
     negative = 0
+    non_convex = 0
     for base in range(0, len(quads), QUAD_STRIDE):
         pts = [(quads[base + i], quads[base + i + 1]) for i in range(0, 8, 2)]
         area = 0.0
@@ -45,13 +51,17 @@ def quad_areas(quads: list[float]) -> tuple[float, float, int]:
             x0, z0 = pts[i]
             x1, z1 = pts[(i + 1) % 4]
             area += x0 * z1 - x1 * z0
+            x2, z2 = pts[(i + 2) % 4]
+            cross = (x1 - x0) * (z2 - z1) - (z1 - z0) * (x2 - x1)
+            if cross <= CROSS_EPS or not math.isfinite(cross):
+                non_convex += 1
         area *= 0.5
         if area <= AREA_EPS:
             negative += 1
         else:
             min_area = min(min_area, area)
             max_area = max(max_area, area)
-    return min_area, max_area, negative
+    return min_area, max_area, negative, non_convex
 
 
 def validate_template(name: str, template: dict, expected_layers: int | None) -> dict:
@@ -64,20 +74,20 @@ def validate_template(name: str, template: dict, expected_layers: int | None) ->
     require(len(quads) == quad_count * QUAD_STRIDE,
             f"{name}: quads 长度 {len(quads)} != quadCount*{QUAD_STRIDE}")
     require(quad_count <= MAX_QUADS, f"{name}: quadCount {quad_count} 超过容量 {MAX_QUADS}")
-    require(all(isinstance(v, (int, float)) and math.isfinite(v) for v in quads),
+    require(all(is_number(v) and math.isfinite(v) for v in quads),
             f"{name}: quads 存在非有限数值")
     require(2 <= len(speeds) <= 8, f"{name}: layerSpeeds 长度 {len(speeds)} 超出 2..8")
-    require(all(isinstance(v, (int, float)) and math.isfinite(v) and v != 0 for v in speeds),
+    require(all(is_number(v) and math.isfinite(v) and v != 0 for v in speeds),
             f"{name}: layerSpeeds 存在非法值")
     if expected_layers is not None:
         require(len(speeds) == expected_layers,
                 f"{name}: 层数 {len(speeds)} != 预期 {expected_layers}")
     glow = template.get("baseGlowAlpha")
-    require(isinstance(glow, (int, float)) and 0.0 < glow <= 1.0,
+    require(is_number(glow) and 0.0 < glow <= 1.0,
             f"{name}: baseGlowAlpha 非法")
 
     layer_counts = [0] * len(speeds)
-    layer_roles = [set() for _ in speeds]
+    layer_last_depth = [-math.inf] * len(speeds)
     pulse_count = 0
     computed_radius = 0.0
     for q in range(quad_count):
@@ -87,32 +97,34 @@ def validate_template(name: str, template: dict, expected_layers: int | None) ->
         alpha = quads[base + ALPHA_INDEX]
         depth = quads[base + DEPTH_INDEX]
         pulse = quads[base + PULSE_INDEX]
-        require(float(layer).is_integer() and 0 <= int(layer) < len(speeds),
+        require(is_number(layer) and float(layer).is_integer() and 0 <= int(layer) < len(speeds),
                 f"{name}: quad {q} layer={layer} 越界")
-        require(float(role).is_integer() and 0 <= int(role) < len(ROLES),
+        require(is_number(role) and float(role).is_integer() and 0 <= int(role) < len(ROLES),
                 f"{name}: quad {q} role={role} 非法")
-        require(0.0 < alpha <= 1.0, f"{name}: quad {q} alpha={alpha} 非法")
-        require(depth == layer + 0.04 or depth > layer,
-                f"{name}: quad {q} depth={depth} 与 layer={layer} 不一致")
-        require(pulse in (0.0, 1.0), f"{name}: quad {q} pulse={pulse} 非法")
+        require(is_number(alpha) and 0.0 < alpha <= 1.0, f"{name}: quad {q} alpha={alpha} 非法")
         layer = int(layer)
+        require(is_number(depth) and layer + 0.04 - 1.0e-4 <= depth <= layer + 0.44 + 1.0e-4,
+                f"{name}: quad {q} depth={depth} 超出 layer={layer} 的 [layer+0.04, layer+0.44]")
+        require(depth > layer_last_depth[layer],
+                f"{name}: quad {q} depth={depth} 未在同层内沿绘制顺序严格递增")
+        require(is_number(pulse) and pulse in (0.0, 1.0), f"{name}: quad {q} pulse={pulse} 非法")
         layer_counts[layer] += 1
-        layer_roles[layer].add(int(role))
+        layer_last_depth[layer] = depth
         pulse_count += int(pulse)
         for i in range(0, 8, 2):
             computed_radius = max(computed_radius, math.hypot(quads[base + i], quads[base + i + 1]))
     require(all(count > 0 for count in layer_counts), f"{name}: 存在空层 {layer_counts}")
-    require(abs(computed_radius - max_radius) <= 1.0e-3,
+    require(is_number(max_radius) and abs(computed_radius - max_radius) <= 1.0e-3,
             f"{name}: maxRadius 字段 {max_radius} != 实际 {computed_radius:.5f}")
     require(computed_radius <= MAX_RADIUS, f"{name}: 最大半径 {computed_radius:.4f} 超过 {MAX_RADIUS}")
-    min_area, max_area, negative = quad_areas(quads)
+    min_area, max_area, negative, non_convex = quad_areas(quads)
     require(negative == 0, f"{name}: {negative} 个 quad 绕序反向或退化（应为 CCW）")
+    require(non_convex == 0, f"{name}: {non_convex} 个顶点处非凸或自交（所有 quad 必须为凸 CCW 四边形）")
 
     return {
         "name": name,
         "quadCount": quad_count,
         "layers": layer_counts,
-        "layerRoles": [sorted(roles) for roles in layer_roles],
         "maxRadius": computed_radius,
         "minArea": min_area,
         "maxArea": max_area,
@@ -128,6 +140,16 @@ def layer_slice(template: dict, layer: int) -> list[float]:
         if int(quads[base + LAYER_INDEX]) == layer:
             out.extend(quads[base:base + QUAD_STRIDE])
     return out
+
+
+def layer_min_radius(template: dict, layer: int) -> float:
+    quads = template["quads"]
+    minimum = math.inf
+    for base in range(0, len(quads), QUAD_STRIDE):
+        if int(quads[base + LAYER_INDEX]) == layer:
+            for i in range(0, 8, 2):
+                minimum = min(minimum, math.hypot(quads[base + i], quads[base + i + 1]))
+    return minimum
 
 
 def main() -> int:
@@ -157,6 +179,11 @@ def main() -> int:
         for layer in range(prev_layers):
             require(layer_slice(prev, layer) == layer_slice(curr, layer),
                     f"stage {stage_index + 1} 的 layer {layer} 与 stage {stage_index} 不一致（应只新增外环层）")
+        new_layer = prev_layers
+        new_min = layer_min_radius(curr, new_layer)
+        require(new_min > summaries[stage_index - 1]["maxRadius"] - 1.0e-4,
+                f"stage {stage_index + 1} 新增外环层最小半径 {new_min:.4f} 未大于阶段最大半径 "
+                f"{summaries[stage_index - 1]['maxRadius']:.4f}")
     ring_speeds = [s["layerSpeeds"][3:] for s in bagua]
     for i in range(4):
         require(ring_speeds[i + 1][:len(ring_speeds[i])] == ring_speeds[i],
@@ -165,7 +192,7 @@ def main() -> int:
     wind = data.get("windRing")
     require(isinstance(wind, dict), "缺少 windRing")
     wind_summary = validate_template(f"windRing ({wind.get('name')})", wind, 2)
-    require(wind_summary["quadCount"] <= 220, "windRing quad 数超过 220")
+    require(wind_summary["quadCount"] <= 260, "windRing quad 数超过 260")
 
     print(f"模板文件：{path}（{path.stat().st_size} bytes）")
     print(f"{'阶段':<24}{'quad':>6}{'层':>4}{'半径':>8}{'最小面积':>11}{'脉冲':>6}  每层 quad")

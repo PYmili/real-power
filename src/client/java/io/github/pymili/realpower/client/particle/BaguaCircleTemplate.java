@@ -97,9 +97,9 @@ public final class BaguaCircleTemplate {
 	private static void buildBase(TemplateBuilder b) {
 		// layer 0：外圆环 + 8 卦
 		b.addDashedRing(0, ROLE_DEEP, 0.58f, 0.902f, 0.012f, 14, 0.55f);
-		b.addRing(0, ROLE_PRIMARY, 0.30f, 0.998f, 0.022f, 28, 0.0f, TWO_PI);
-		b.addRingPulse(0, ROLE_ACCENT, 0.88f, 0.998f, 0.006f, 28, 0.0f, TWO_PI, 1);
-		b.addRing(0, ROLE_PRIMARY, 0.38f, 0.956f, 0.006f, 24, 0.0f, TWO_PI);
+		b.addRing(0, ROLE_PRIMARY, 0.30f, 0.998f, 0.022f, 48, 0.0f, TWO_PI);
+		b.addRingPulse(0, ROLE_ACCENT, 0.88f, 0.998f, 0.006f, 48, 0.0f, TWO_PI, 1);
+		b.addRing(0, ROLE_PRIMARY, 0.38f, 0.956f, 0.006f, 36, 0.0f, TWO_PI);
 
 		// 后天八卦：离、坤、兑、乾、坎、艮、震、巽（从屏幕正上方起顺时针）
 		int[] outerBits = {
@@ -144,7 +144,7 @@ public final class BaguaCircleTemplate {
 			b.addTrigram(1, ROLE_ACCENT, 0.84f, angle, 0.29f, innerBits[i],
 					0.055f, 0.008f, 0.032f, 0.018f);
 		}
-		b.addRing(1, ROLE_PRIMARY, 0.38f, 0.60f, 0.007f, 24, 0.0f, TWO_PI);
+		b.addRing(1, ROLE_PRIMARY, 0.38f, 0.60f, 0.007f, 36, 0.0f, TWO_PI);
 		b.addDashedRing(1, ROLE_DEEP, 0.58f, 0.572f, 0.010f, 8, 0.50f);
 		for (int i = 0; i < 8; i++) {
 			float angle = PI_F / 8.0f + i * (PI_F / 4.0f);
@@ -152,9 +152,9 @@ public final class BaguaCircleTemplate {
 		}
 
 		// layer 2：中心阵眼（半径 ≤ 0.18）
-		b.addRing(2, ROLE_PRIMARY, 0.36f, 0.165f, 0.010f, 18, 0.0f, TWO_PI);
-		b.addRing(2, ROLE_ACCENT, 0.88f, 0.165f, 0.004f, 18, 0.0f, TWO_PI);
-		b.addRing(2, ROLE_ACCENT, 0.80f, 0.075f, 0.008f, 12, 0.0f, TWO_PI);
+		b.addRing(2, ROLE_PRIMARY, 0.36f, 0.165f, 0.010f, 24, 0.0f, TWO_PI);
+		b.addRing(2, ROLE_ACCENT, 0.88f, 0.165f, 0.004f, 24, 0.0f, TWO_PI);
+		b.addRing(2, ROLE_ACCENT, 0.80f, 0.075f, 0.008f, 16, 0.0f, TWO_PI);
 		b.addDashedRing(2, ROLE_DEEP, 0.58f, 0.120f, 0.009f, 6, 0.55f);
 		b.addDiamond(2, ROLE_ACCENT, 0.92f, 0.0f, 0.0f, 0.108f, 0.020f);
 		b.addDiamond(2, ROLE_ACCENT, 0.92f, 0.0f, 0.0f, 0.020f, 0.108f);
@@ -167,8 +167,8 @@ public final class BaguaCircleTemplate {
 
 	/** 第一重 · 青岚回纹（r≈1.08–1.18）：双圆线之间的连续方折回纹 + 四方云头节点。 */
 	private static void buildRing1(TemplateBuilder b, int layer) {
-		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.080f, 0.008f, 28, 0.0f, TWO_PI);
-		b.addRing(layer, ROLE_ACCENT, 0.78f, 1.172f, 0.008f, 28, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.080f, 0.008f, 40, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_ACCENT, 0.78f, 1.172f, 0.008f, 40, 0.0f, TWO_PI);
 
 		int repeats = 12;
 		float period = TWO_PI / repeats;
@@ -206,8 +206,8 @@ public final class BaguaCircleTemplate {
 
 	/** 第二重 · 赤焰莲瓣（r≈1.22–1.35）：12 片尖瓣 + 瓣内菱形 + 瓣间珠点。 */
 	private static void buildRing2(TemplateBuilder b, int layer) {
-		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.235f, 0.008f, 28, 0.0f, TWO_PI);
-		b.addRing(layer, ROLE_ACCENT, 0.76f, 1.340f, 0.006f, 28, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.235f, 0.008f, 40, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_ACCENT, 0.76f, 1.340f, 0.006f, 40, 0.0f, TWO_PI);
 
 		int petals = 12;
 		float step = TWO_PI / petals;
@@ -245,8 +245,8 @@ public final class BaguaCircleTemplate {
 
 	/** 第三重 · 鎏金雷纹（r≈1.38–1.50）：连续锯齿雷纹（24 尖峰）+ 八方雷钉。 */
 	private static void buildRing3(TemplateBuilder b, int layer) {
-		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.384f, 0.008f, 28, 0.0f, TWO_PI);
-		b.addRing(layer, ROLE_ACCENT, 0.74f, 1.491f, 0.006f, 28, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.384f, 0.008f, 40, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_ACCENT, 0.74f, 1.491f, 0.006f, 40, 0.0f, TWO_PI);
 
 		int pointCount = 48; // 24 个外尖峰交替 24 个内谷
 		float outerRadius = 1.475f;
@@ -271,8 +271,8 @@ public final class BaguaCircleTemplate {
 
 	/** 第四重 · 天罡星宿（r≈1.53–1.64）：细双圆环 + 8 个四芒星、连接星轨与轨道珠点。 */
 	private static void buildRing4(TemplateBuilder b, int layer) {
-		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.535f, 0.006f, 28, 0.0f, TWO_PI);
-		b.addRing(layer, ROLE_ACCENT, 0.72f, 1.635f, 0.005f, 28, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.535f, 0.006f, 40, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_ACCENT, 0.72f, 1.635f, 0.005f, 40, 0.0f, TWO_PI);
 
 		float starRadius = 1.585f;
 		for (int i = 0; i < 8; i++) {
@@ -296,8 +296,8 @@ public final class BaguaCircleTemplate {
 
 	/** 第五重 · 紫霄天劫（r≈1.66–1.82）：日芒双线长尖刺 + 短芒 + 内双环 + 最外虚线光环。 */
 	private static void buildRing5(TemplateBuilder b, int layer) {
-		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.665f, 0.008f, 28, 0.0f, TWO_PI);
-		b.addRing(layer, ROLE_PRIMARY, 0.30f, 1.705f, 0.004f, 24, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.34f, 1.665f, 0.008f, 40, 0.0f, TWO_PI);
+		b.addRing(layer, ROLE_PRIMARY, 0.30f, 1.705f, 0.004f, 36, 0.0f, TWO_PI);
 		b.addDashedRing(layer, ROLE_ACCENT, 0.78f, 1.795f, 0.008f, 24, 0.58f);
 
 		int longSpikes = 16;
@@ -329,8 +329,8 @@ public final class BaguaCircleTemplate {
 		float[] speeds = {0.010f, -0.020f};
 		b.addRing(0, ROLE_PRIMARY, 0.30f, 0.995f, 0.028f, 40, 0.0f, TWO_PI);
 		b.addRing(0, ROLE_ACCENT, 0.90f, 0.995f, 0.009f, 40, 0.0f, TWO_PI);
-		b.addRing(0, ROLE_PRIMARY, 0.38f, 0.952f, 0.008f, 30, 0.0f, TWO_PI);
-		b.addRingPulse(0, ROLE_ACCENT, 0.62f, 1.0f, 0.012f, 28, 0.0f, TWO_PI, 1);
+		b.addRing(0, ROLE_PRIMARY, 0.38f, 0.952f, 0.008f, 40, 0.0f, TWO_PI);
+		b.addRingPulse(0, ROLE_ACCENT, 0.62f, 1.0f, 0.012f, 40, 0.0f, TWO_PI, 1);
 		b.addDashedRing(1, ROLE_DEEP, 0.58f, 0.670f, 0.010f, 12, 0.55f);
 
 		int heads = 8;

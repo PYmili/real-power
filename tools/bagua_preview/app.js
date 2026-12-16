@@ -91,6 +91,7 @@
     fadeDuration: FADE_MS,
     reducedMotion: false,
     lastFrameTs: 0,
+    lastAriaStep: -1,
     ready: false,
     cosTable: [],
     sinTable: [],
@@ -184,7 +185,7 @@
     const baseGlowRaw = Number(raw.baseGlowAlpha);
     const baseGlowAlpha = Number.isFinite(baseGlowRaw) ? clamp(baseGlowRaw, 0, 1) : 0;
     const quadCount = raw.quadCount;
-    if (!Number.isInteger(quadCount) || quadCount < 0) {
+    if (!Number.isInteger(quadCount) || quadCount <= 0) {
       throw new Error(`「${name}」的 quadCount 无效`);
     }
     if (!Array.isArray(raw.quads)) {
@@ -495,6 +496,11 @@
       state.time += dt * (TICKS / CYCLE_SECONDS);
       if (state.time >= TICKS) state.time -= TICKS;
       updateTimeUI(false);
+      const ariaStep = Math.floor(state.time * 2);
+      if (ariaStep !== state.lastAriaStep) {
+        state.lastAriaStep = ariaStep;
+        updateCanvasLabel();
+      }
     }
     draw(ts);
     if (state.playing || currentFade(ts) < 1) {
