@@ -1,41 +1,42 @@
 (() => {
   'use strict';
 
-  const TICKS = 20;
-  const CYCLE_SECONDS = 2.4;
+  const TICKS = 10;
+  // 游戏内 10 tick 约 0.5 秒；预览放慢到 0.6 秒一轮，便于观察层旋转与包络。
+  const CYCLE_SECONDS = 0.6;
   const FADE_MS = 180;
   const QUAD_STRIDE = 13;
   const BG_COLOR = '#0B0C0E';
   const MAX_DPR = 3;
+  const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  const BASE_COLOR_NAME = '月白';
 
-  const STAGE_COLORS = {
-    1: '#9D4EDD',
-    2: '#FF2D6F',
-    3: '#FF9F1C',
-    4: '#FFE066',
-    5: '#C77DFF',
-  };
   const WIND_COLOR = '#8FE8FF';
   const NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八'];
 
   const STAGE_INFO = {
     1: {
+      colorName: '青岚',
       line: '方折回纹带与云头节点，初阶蓄力的克制外环。',
       desc: '双圆线之间铺开方折回纹带，云头节点收住阵脚。第一重外环在基础阵盘之外首次生长，克制而清晰。',
     },
     2: {
+      colorName: '赤焰',
       line: '莲瓣与焰舌向外张开，蓄力升温的赤焰轮廓。',
       desc: '莲瓣与焰舌轮廓向外张开，瓣尖沿圆周错落回卷，以赤焰形态包住内阵，标示蓄力升温。',
     },
     3: {
+      colorName: '鎏金',
       line: '连续折线雷纹与雷钉节点，雷威在折角处凝聚。',
       desc: '连续折线雷纹环绕成带，雷钉节点压在折角之间。纹样节奏比前两重更硬、更密，对应雷威凝聚。',
     },
     4: {
+      colorName: '天罡',
       line: '双环星轨与四芒星节点，引动周天星力。',
       desc: '双环星轨相互错开，四芒星与星宿节点沿周天排布。阵盘至此由地入天，用来承接周天星力。',
     },
     5: {
+      colorName: '紫霄',
       line: '外扩日芒尖刺与虚线奥环，超越极限的过载蓄力。',
       desc: '外扩日芒尖刺突破常规半径，外层虚线奥环悬于最外。超过 400 级的过载蓄力由这一重展开。',
     },
@@ -67,6 +68,7 @@
     ringHeading: document.getElementById('ringHeading'),
     ringName: document.getElementById('ringName'),
     ringDesc: document.getElementById('ringDesc'),
+    paletteList: document.getElementById('paletteList'),
     growthSummary: document.getElementById('growthSummary'),
     ringCards: document.getElementById('ringCards'),
     announce: document.getElementById('announce'),
@@ -84,7 +86,8 @@
     wind: null,
     stageIndex: 0,
     showWind: false,
-    time: 5,
+    time: TICKS / 2,
+    rotationTime: 0,
     playing: false,
     rotation: true,
     fadeStart: -Infinity,
@@ -110,6 +113,18 @@
 
   function ordinalLabel(index) {
     return `第${numeral(index)}重`;
+  }
+
+  function allRingColors() {
+    const last = state.stages[state.stages.length - 1];
+    return last && Array.isArray(last.ringColors) ? last.ringColors : [];
+  }
+
+  function ringColorName(index) {
+    const info = STAGE_INFO[index + 1];
+    if (info && info.colorName) return info.colorName;
+    const template = state.stages[index];
+    return template ? template.name : '';
   }
 
   function clamp(value, min, max) {
@@ -167,7 +182,35 @@
 
   /* ---------- Template parsing ---------- */
 
-  function normalizeTemplate(raw, fallbackName, colorHex) {
+  function parsePalette(raw, name, layerCount) {
+    if (layerCount < 3) {
+      throw new Error(`「${name}」的 layerSpeeds 至少需要 3 层基准阵盘`);
+    }
+    const baseColor = raw.baseColor;
+    if (typeof baseColor !== 'string' || !HEX_COLOR.test(baseColor)) {
+      throw new Error(`「${name}」的 baseColor 缺失或不是 #RRGGBB 颜色`);
+    }
+    if (!Array.isArray(raw.ringColors)) {
+      throw new Error(`「${name}」缺少 ringColors 数组`);
+    }
+    const expectedRings = layerCount - 3;
+    if (raw.ringColors.length !== expectedRings) {
+      throw new Error(`「${name}」的 ringColors 长度为 ${raw.ringColors.length}，应为 ${expectedRings}`);
+    }
+    const ringColors = raw.ringColors.map((color, index) => {
+      if (typeof color !== 'string' || !HEX_COLOR.test(color)) {
+        throw new Error(`「${name}」的 ringColors[${index}] 不是 #RRGGBB 颜色`);
+      }
+      return color;
+    });
+    const unique = new Set([baseColor.toLowerCase(), ...ringColors.map((color) => color.toLowerCase())]);
+    if (unique.size !== expectedRings + 1) {
+      throw new Error(`「${name}」的 baseColor 与 ringColors 存在重复颜色`);
+    }
+    return { baseColor, ringColors };
+  }
+
+  function normalizeTemplate(raw, fallbackName, requirePalette, colorHex) {
     if (!raw || typeof raw !== 'object') {
       throw new Error(`${fallbackName}：模板条目缺失`);
     }
@@ -178,6 +221,7 @@
       || !raw.layerSpeeds.every((value) => typeof value === 'number' && Number.isFinite(value))) {
       throw new Error(`「${name}」的 layerSpeeds 无效`);
     }
+    const speeds = raw.layerSpeeds.slice();
     const maxRadius = Number(raw.maxRadius);
     if (!Number.isFinite(maxRadius) || maxRadius <= 0) {
       throw new Error(`「${name}」的 maxRadius 无效`);
@@ -200,15 +244,38 @@
         throw new Error(`「${name}」quads[${i}] 不是有限数值`);
       }
     }
+
+    let baseColor;
+    let ringColors;
+    let layerColors;
+    let glowColor;
+    if (requirePalette) {
+      ({ baseColor, ringColors } = parsePalette(raw, name, speeds.length));
+      layerColors = speeds.map((_, layer) => {
+        const hex = layer < 3 ? baseColor : ringColors[layer - 3];
+        return makeRoles(hex);
+      });
+      glowColor = makeRoles(ringColors[ringColors.length - 1])[0];
+    } else {
+      baseColor = colorHex;
+      ringColors = [];
+      const roles = makeRoles(colorHex);
+      layerColors = speeds.map(() => roles);
+      glowColor = roles[0];
+    }
+
     return {
       name,
       stage: 0,
       maxRadius,
-      speeds: raw.layerSpeeds.slice(),
+      speeds,
       baseGlowAlpha,
       quadCount,
       data: Float64Array.from(raw.quads),
-      colors: makeRoles(colorHex),
+      baseColor,
+      ringColors,
+      layerColors,
+      glowColor,
     };
   }
 
@@ -229,14 +296,13 @@
     });
     const stages = ordered.map((entry, index) => {
       const stageNumber = entry && Number.isFinite(Number(entry.stage)) ? Number(entry.stage) : index + 1;
-      const color = STAGE_COLORS[stageNumber] || STAGE_COLORS[index + 1] || '#9D4EDD';
-      const template = normalizeTemplate(entry, `第${numeral(index)}重`, color);
+      const template = normalizeTemplate(entry, `第${numeral(index)}重`, true, null);
       template.stage = stageNumber;
       return template;
     });
     let wind = null;
     if (root.windRing) {
-      wind = normalizeTemplate(root.windRing, '祥云风纹', WIND_COLOR);
+      wind = normalizeTemplate(root.windRing, '祥云风纹', false, WIND_COLOR);
       wind.stage = 0;
     }
     return { stages, wind };
@@ -278,11 +344,18 @@
       cardTitle.className = 'ring-card-title';
       cardTitle.textContent = `${ordinalLabel(index)} · ${template.name}`;
 
+      const cardDot = document.createElement('span');
+      cardDot.className = 'color-dot';
+      cardDot.setAttribute('aria-hidden', 'true');
+      cardDot.style.background = allRingColors()[index]
+        || template.ringColors[index]
+        || template.baseColor;
+
       const cardLine = document.createElement('span');
       cardLine.className = 'ring-card-line';
       cardLine.textContent = infoForTemplate(template, index).line;
 
-      cardHead.append(cardSeal, cardTitle);
+      cardHead.append(cardSeal, cardDot, cardTitle);
       card.append(cardHead, cardLine);
       card.addEventListener('click', () => selectStage(index));
       dom.ringCards.appendChild(card);
@@ -307,6 +380,76 @@
   }
 
   /* ---------- UI sync ---------- */
+
+  function paletteItem(swatch, label, hex, stateText, className) {
+    const item = document.createElement('li');
+    item.className = `palette-item ${className}`.trim();
+
+    const chip = document.createElement('span');
+    chip.className = 'palette-swatch';
+    chip.setAttribute('aria-hidden', 'true');
+    chip.style.background = swatch;
+
+    const name = document.createElement('span');
+    name.className = 'palette-label';
+    name.textContent = label;
+
+    const code = document.createElement('span');
+    code.className = 'palette-hex';
+    code.textContent = hex;
+
+    item.append(chip, name, code);
+
+    if (stateText) {
+      const note = document.createElement('span');
+      note.className = 'palette-state';
+      note.textContent = stateText;
+      item.append(note);
+    }
+    return item;
+  }
+
+  function syncPalette() {
+    if (!dom.paletteList) return;
+    dom.paletteList.replaceChildren();
+    const template = currentTemplate();
+    if (!template) return;
+
+    if (state.showWind && state.wind) {
+      dom.paletteList.append(paletteItem(
+        WIND_COLOR,
+        '祥云风纹',
+        WIND_COLOR,
+        '风场固定青蓝',
+        'is-expanded is-current',
+      ));
+      return;
+    }
+
+    dom.paletteList.append(paletteItem(
+      template.baseColor,
+      `基础·${BASE_COLOR_NAME}`,
+      template.baseColor,
+      '',
+      'is-expanded',
+    ));
+
+    const rings = allRingColors();
+    const stageNumber = Number(template.stage) || state.stageIndex + 1;
+    rings.forEach((hex, index) => {
+      const expanded = index < stageNumber;
+      const current = index === stageNumber - 1;
+      const classes = expanded ? 'is-expanded' : 'is-locked';
+      const label = `${ordinalLabel(index)}·${ringColorName(index)}`;
+      dom.paletteList.append(paletteItem(
+        hex,
+        label,
+        hex,
+        expanded ? (current ? '当前' : '') : '未展开',
+        current ? `${classes} is-current` : classes,
+      ));
+    });
+  }
 
   function syncStageUI() {
     const index = state.stageIndex;
@@ -340,6 +483,7 @@
     dom.growthSummary.textContent = windActive
       ? `风场预览中 · 阶段已展开 ${index + 1}/${total} 重外环`
       : `当前已展开 ${index + 1}/${total} 重外环`;
+    syncPalette();
   }
 
   function updatePlayButton() {
@@ -493,8 +637,10 @@
     const dt = state.lastFrameTs ? Math.min(0.1, (ts - state.lastFrameTs) / 1000) : 0;
     state.lastFrameTs = ts;
     if (state.playing) {
-      state.time += dt * (TICKS / CYCLE_SECONDS);
+      const tickDelta = dt * (TICKS / CYCLE_SECONDS);
+      state.time += tickDelta;
       if (state.time >= TICKS) state.time -= TICKS;
+      state.rotationTime += tickDelta;
       updateTimeUI(false);
       const ariaStep = Math.floor(state.time * 2);
       if (ariaStep !== state.lastAriaStep) {
@@ -543,15 +689,15 @@
       state.sinTable = new Array(layerCount).fill(0);
     }
     for (let i = 0; i < layerCount; i++) {
-      const angle = state.rotation ? state.time * speeds[i] : 0;
+      const angle = state.rotation ? state.rotationTime * speeds[i] : 0;
       state.cosTable[i] = Math.cos(angle);
       state.sinTable[i] = Math.sin(angle);
     }
 
-    const colors = template.colors;
+    const glowColor = template.glowColor;
     const glowAlpha = clamp(envelope * template.baseGlowAlpha * 0.45, 0, 1) * fade;
     if (glowAlpha > 0.001) {
-      const primary = colors[0];
+      const primary = glowColor;
       const rgb = `${primary.r},${primary.g},${primary.b}`;
       const radius = scale * 1.02;
       const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
@@ -569,19 +715,10 @@
     const sinTable = state.sinTable;
 
     for (let base = 0, length = data.length; base < length; base += QUAD_STRIDE) {
-      const layer = Math.trunc(data[base + 8]);
-      let cos;
-      let sin;
-      if (layer >= 0 && layer < layerCount) {
-        cos = cosTable[layer];
-        sin = sinTable[layer];
-      } else if (layerCount > 0) {
-        cos = cosTable[0];
-        sin = sinTable[0];
-      } else {
-        cos = 1;
-        sin = 0;
-      }
+      const rawLayer = Math.trunc(data[base + 8]);
+      const layer = rawLayer >= 0 && rawLayer < layerCount ? rawLayer : 0;
+      const cos = cosTable[layer];
+      const sin = sinTable[layer];
 
       const pulse = data[base + 12] > 0;
       let alphaMul = data[base + 10];
@@ -589,8 +726,9 @@
       const alpha = clamp(envelope * alphaMul, 0, 1) * fade;
       if (alpha <= 0.0005) continue;
 
+      const roles = template.layerColors[layer];
       const role = Math.trunc(data[base + 9]);
-      const color = role === 1 ? colors[1] : role === 2 ? colors[2] : colors[0];
+      const color = role === 1 ? roles[1] : role === 2 ? roles[2] : roles[0];
 
       let x0 = data[base];
       let z0 = data[base + 1];
@@ -682,7 +820,8 @@
       state.ready = true;
       state.stageIndex = 0;
       state.showWind = false;
-      state.time = 5;
+      state.time = TICKS / 2;
+      state.rotationTime = 0;
       state.playing = !state.reducedMotion;
       state.fadeStart = -Infinity;
 
