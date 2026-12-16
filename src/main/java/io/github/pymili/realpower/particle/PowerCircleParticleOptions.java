@@ -19,6 +19,8 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 	public static final int STYLE_BAGUA_4 = 6;
 	public static final int STYLE_BAGUA_5 = 7;
 	public static final int STYLE_BAGUA_COUNT = 5;
+	// 八卦阵盘/祥云风纹单粒子寿命；服务端生成间隔必须与之一致，确保同位置仅 1 个存活粒子
+	public static final int BAGUA_CIRCLE_LIFETIME_TICKS = 10;
 
 	public static int baguaStyle(int stage) {
 		int clamped = Math.max(1, Math.min(STYLE_BAGUA_COUNT, stage));

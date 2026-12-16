@@ -2,6 +2,7 @@ package io.github.pymili.realpower.item;
 
 import io.github.pymili.realpower.RealPower;
 import io.github.pymili.realpower.network.PowerSwordShakePayload;
+import io.github.pymili.realpower.particle.BaguaPalette;
 import io.github.pymili.realpower.particle.PowerCircleParticleOptions;
 import io.github.pymili.realpower.registry.ModDamageTypes;
 import io.github.pymili.realpower.registry.ModEffects;
@@ -82,7 +83,8 @@ public class PowerSwordItem extends SwordItem {
 	private static final int PARTICLE_INTERVAL = 2;
 	private static final int CHARGE_SOUND_INTERVAL = 10;
 	private static final int WIND_SOUND_INTERVAL = 15;
-	private static final int CHARGE_CIRCLE_INTERVAL = 4;
+	// 与八卦阵盘/风纹粒子寿命一致，避免同位置多个阵盘粒子叠影
+	private static final int CHARGE_CIRCLE_INTERVAL = PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS;
 
 	private static final int MAX_WIND_TARGETS = 128;
 
@@ -90,9 +92,6 @@ public class PowerSwordItem extends SwordItem {
 
 	// 阶段 0..4（tier 0 为未蓄力，1..4 对应 400 级蓄力分层，每 100 级一档）
 	static final int[] STAGE_FIRE_TICKS = {0, 40, 80, 120, 200};
-	private static final int[] STAGE_COLORS = {0x7B2CBF, 0x9D4EDD, 0xFF2D6F, 0xFF9F1C, 0xFFE066};
-	// 超过 400 级过载阶段（第五重外环「紫霄天劫」）使用更明亮的雷紫，保证深色背景上可读
-	private static final int OVERCHARGE_COLOR = 0xC77DFF;
 
 	// 玩家基础伤害 1 + (5 + 下界合金 4) = 10；玩家基础攻速 4.0 + (-2.4) = 1.6
 	private static final float SWORD_ATTACK_DAMAGE = 5.0f;
@@ -281,8 +280,9 @@ public class PowerSwordItem extends SwordItem {
 		if (ticks > 0 && chargeLevel >= 1 && (ticks & 1) == 0) {
 			applyWindField(level, player, tier, ticks);
 		}
-		// 风场边界法阵每 8 tick 持续刷新
-		if (ticks > 0 && chargeLevel >= 1 && ticks % 8 == 0) {
+		// 风场边界法阵按粒子寿命周期刷新，保证同位置仅 1 个存活粒子
+		if (ticks > 0 && chargeLevel >= 1
+				&& ticks % PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS == 0) {
 			spawnWindBoundaryCircle(level, player, tier);
 		}
 
@@ -389,10 +389,10 @@ public class PowerSwordItem extends SwordItem {
 	}
 
 	private static int colorFor(long level) {
-		if (level > MAX_CHARGE_LEVELS) {
-			return OVERCHARGE_COLOR;
+		if (level <= 0L) {
+			return BaguaPalette.baseColor();
 		}
-		return STAGE_COLORS[(int) (stageFor(level) % STAGE_COLORS.length)];
+		return BaguaPalette.ringColor(baguaStageFor(level));
 	}
 
 	private static double chargeProgressForGrowth(long level) {

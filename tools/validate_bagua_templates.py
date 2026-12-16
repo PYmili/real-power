@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -23,6 +24,9 @@ MAX_QUADS = 1150
 MAX_RADIUS = 1.85
 AREA_EPS = 1.0e-6
 CROSS_EPS = 1.0e-9
+MAX_FULL_TURN_TICKS = 180.0
+FULL_TURN_TOLERANCE = 0.5
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 class ValidationError(Exception):
@@ -36,6 +40,12 @@ def require(condition: bool, message: str) -> None:
 
 def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def parse_hex_color(value: object, message: str) -> str:
+    require(isinstance(value, str) and HEX_COLOR_RE.match(value) is not None,
+            f"{message}: 颜色 {value!r} 不是合法 #RRGGBB")
+    return value.upper()
 
 
 def quad_areas(quads: list[float]) -> tuple[float, float, int, int]:
@@ -64,7 +74,8 @@ def quad_areas(quads: list[float]) -> tuple[float, float, int, int]:
     return min_area, max_area, negative, non_convex
 
 
-def validate_template(name: str, template: dict, expected_layers: int | None) -> dict:
+def validate_template(name: str, template: dict, expected_layers: int | None,
+                      require_fast_full_turn: bool = False) -> dict:
     quads = template.get("quads")
     speeds = template.get("layerSpeeds")
     quad_count = template.get("quadCount")
@@ -82,6 +93,15 @@ def validate_template(name: str, template: dict, expected_layers: int | None) ->
     if expected_layers is not None:
         require(len(speeds) == expected_layers,
                 f"{name}: 层数 {len(speeds)} != 预期 {expected_layers}")
+    if require_fast_full_turn:
+        for i, speed in enumerate(speeds):
+            period = 2.0 * math.pi / abs(speed)
+            require(period <= MAX_FULL_TURN_TICKS + FULL_TURN_TOLERANCE,
+                    f"{name}: layer {i} 角速度 {speed} 的整圈周期 {period:.4f} tick "
+                    f"超过 {MAX_FULL_TURN_TICKS} tick")
+        for i in range(len(speeds) - 1):
+            require(speeds[i] * speeds[i + 1] < 0,
+                    f"{name}: 相邻层 layer {i}/{i + 1} 速度方向未相反 ({speeds[i]}, {speeds[i + 1]})")
     glow = template.get("baseGlowAlpha")
     require(is_number(glow) and 0.0 < glow <= 1.0,
             f"{name}: baseGlowAlpha 非法")
@@ -165,9 +185,38 @@ def main() -> int:
     require(len(set(names)) == 5, "五个阶段外环名称必须不同")
 
     summaries = []
+    palettes: list[tuple[str, list[str]]] = []
     for template in bagua:
         stage = template["stage"]
-        summaries.append(validate_template(f"stage {stage} ({template['name']})", template, 3 + stage))
+        label = f"stage {stage} ({template['name']})"
+        summaries.append(validate_template(label, template, 3 + stage, require_fast_full_turn=True))
+        base_color = parse_hex_color(template.get("baseColor"), f"{label}: baseColor")
+        ring_colors = template.get("ringColors")
+        require(isinstance(ring_colors, list), f"{label}: ringColors 必须为 list")
+        require(len(ring_colors) == stage,
+                f"{label}: ringColors 长度 {len(ring_colors)} != stage {stage}")
+        normalized_rings = [parse_hex_color(c, f"{label}: ringColors[{i}]")
+                            for i, c in enumerate(ring_colors)]
+        palettes.append((base_color, normalized_rings))
+
+    base_colors = {base for base, _ in palettes}
+    require(len(base_colors) == 1, f"所有阶段 baseColor 必须相同，实际 {sorted(base_colors)}")
+    palette_base = palettes[0][0]
+    for stage_index in range(1, 5):
+        prev_rings = palettes[stage_index - 1][1]
+        curr_rings = palettes[stage_index][1]
+        require(curr_rings[:len(prev_rings)] == prev_rings,
+                f"stage {stage_index + 1} 的 ringColors {curr_rings} 未以 stage {stage_index} "
+                f"的 ringColors {prev_rings} 为前缀")
+        require(len(curr_rings) == len(prev_rings) + 1,
+                f"stage {stage_index + 1} 应恰新增 1 个外环颜色")
+        new_color = curr_rings[-1]
+        existing = {palette_base, *prev_rings}
+        require(new_color not in existing,
+                f"stage {stage_index + 1} 新增外环颜色 {new_color} 与基准色或已有外环色重复")
+    final_colors = [palette_base, *palettes[-1][1]]
+    require(len(set(final_colors)) == 6,
+            f"stage 5 的基准色 + 5 个外环色必须互不相同，实际 {final_colors}")
 
     require(all(summaries[i]["maxRadius"] < summaries[i + 1]["maxRadius"] for i in range(4)),
             "maxRadius 必须随阶段严格递增")
@@ -176,6 +225,8 @@ def main() -> int:
         prev = bagua[stage_index - 1]
         curr = bagua[stage_index]
         prev_layers = len(prev["layerSpeeds"])
+        require(curr["layerSpeeds"][:prev_layers] == prev["layerSpeeds"],
+                f"stage {stage_index + 1} 的 layerSpeeds 前缀与 stage {stage_index} 不一致")
         for layer in range(prev_layers):
             require(layer_slice(prev, layer) == layer_slice(curr, layer),
                     f"stage {stage_index + 1} 的 layer {layer} 与 stage {stage_index} 不一致（应只新增外环层）")
@@ -202,7 +253,15 @@ def main() -> int:
     print(f"{wind_summary['name']:<24}{wind_summary['quadCount']:>6}{len(wind_summary['layers']):>4}"
           f"{wind_summary['maxRadius']:>8.3f}{wind_summary['minArea']:>11.3e}"
           f"{wind_summary['pulseQuads']:>6}  {wind_summary['layers']}")
-    print("全部校验通过：有限数值 / 正面积 CCW / 层索引 / 递增半径 / 逐阶段仅新增一重外环")
+    print("调色板：")
+    print(f"  baseColor: {palette_base}")
+    for (base_color, rings), template in zip(palettes, bagua):
+        speeds = template["layerSpeeds"]
+        periods = ", ".join(f"{2.0 * math.pi / abs(v):.1f}" for v in speeds)
+        print(f"  stage {template['stage']}: base={base_color} rings={rings} "
+              f"speeds={speeds} full-turn-periods=[{periods}]")
+    print("全部校验通过：有限数值 / 正面积 CCW / 层索引 / 递增半径 / 逐阶段仅新增一重外环 / "
+          "逐层调色板不重复 / 每层 360° 周期与正反交替")
     return 0
 
 
