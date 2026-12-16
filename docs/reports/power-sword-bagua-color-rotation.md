@@ -3,8 +3,8 @@
 - 分支：`fix/power-sword-bagua-color-rotation`
 - PR：#11 https://github.com/PYmili/real-power/pull/11
 - 基线：`main @ 704d59a`
-- 提交：`98c86c9`（计划）；核心实现、预览页、审查修订与文档提交见 PR #11 提交列表 / 合并后最终记录
-- 合并提交：待合并
+- 提交：`98c86c9`（计划）、`b8ad25f`（核心实现）、`7bb5ade`（预览页）、`4606b42`（审查修订）、`28ded0c`（文档/复核）；合并后收尾文档提交见 `git log` 最新提交
+- 合并提交：`cdde732`（PR #11，2026-12-16）
 - 计划：`docs/plans/power-sword-bagua-color-rotation.md`
 
 ## 1. 用户需求与结论
@@ -139,7 +139,7 @@ pulseScale = 0.78 + 0.34 * progress            // 随粒子 age 变化
 - [x] 预览页 chrome-devtools 桌面/移动/风场/autoplay/aria/reduced-motion 实测；lint 0 FAIL/0 WARN；3 张截图更新。
 - [x] 审查修订后最终 build/runClient 冒烟与预览加载复测；README/CLAUDE 同步。
 - [x] 原审查子代理复核无剩余 blocker/major（C/D 复核通过，仅按建议修正注释/脉冲淡出/滞后表述）。
-- [ ] PR #11 CI 通过并合并至 main，计划状态更新为已合并。
+- [x] PR #11 CI 通过并合并至 main，计划状态更新为已合并。PR head `28ded0c` 的 push / pull_request 两条 build 均 `success`（首次 push 运行因 Maven Central 429 外部限流失败，经 API 重跑通过）；合并提交 `cdde732`；本地 `main` 与 `origin/main` 已同步。
 
 ## 6. 已知限制
 

@@ -2,7 +2,7 @@
 
 > 分支：`fix/power-sword-bagua-color-rotation`
 > 基线：`main @ 704d59a`
-> 状态：验收通过（待合并）
+> 状态：已合并（merge commit `cdde732`，PR #11，2026-12-16）
 > 验收报告：`docs/reports/power-sword-bagua-color-rotation.md`
 
 ## 1. 需求
@@ -112,4 +112,4 @@ angle = rotationOffset + age * speed
 - [x] 旋转连续：新样式角度基于 `spawnGameTime + age + partialTick`（double 取模、`rotationOffset=0`），跨粒子/移动/转头不重置；每层角速度至少可在 9 秒内完成完整 360°；数值模拟验证 20 个连续生成粒子在循环边界角度连续且累计旋转 >360°。
 - [x] 预览页：0–10 tick 单粒子生命周期、连续旋转跨循环不回跳、逐层颜色与 JSON/Java 一致、跨阶段颜色/速度前缀校验补强、无控制台错误、桌面 1442（色卡置于左列下方保持左右平衡）与移动 390 无溢出、自动播放 aria 刷新正常、lint 0 FAIL/0 WARN；更新 3 张截图。
 - [x] `./gradlew build` 通过；`runClient` 冒烟进世界无 ERROR/Exception（Player991 20:38:30）；独立导出与提交 JSON 逐字节一致。
-- [ ] 独立审查无剩余 blocker/major，修复项复核（C/D 复核通过）；README/CLAUDE 同步；CI 通过并合并至 main。
+- [x] 独立审查无剩余 blocker/major，修复项复核（C/D 复核通过）；README/CLAUDE 同步；CI 通过并合并至 main（PR head `28ded0c` 两条 build 均 success，首次 push 运行因 Maven Central 429 重跑通过；合并提交 `cdde732`）。
