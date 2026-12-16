@@ -3,7 +3,7 @@
 - 分支：`feat/power-sword-bagua-circle`
 - PR：#10 https://github.com/PYmili/real-power/pull/10
 - 基线：`main @ ce2aa4e`
-- 提交：`59fe4ab`（计划）、`8143ac8`（核心实现）、`4eab7d7`（预览与校验工具）、`fb53a3a`（审查修复）、文档/报告提交见合并后最终记录
+- 提交：`59fe4ab`（计划）、`8143ac8`（核心实现）、`4eab7d7`（预览与校验工具）、`a44a5af`（审查修复）、文档/报告提交见合并后最终记录
 - 合并提交：待合并
 - 计划：`docs/plans/power-sword-bagua-circle.md`
 
@@ -148,7 +148,7 @@ windRing (祥云风纹)            236   2   1.023  6.379e-04    40  [160, 76]
   6. Windows 导出命令不完整 → README 补充 Git Bash/WSL 与 PowerShell 两套命令并说明 JDK。
   7. `STYLE_RING` 两处用途未说明 → 已在各文档与预览 README 说明。
 - 审查后未发现新的 blocker/major；上述 minor 修复已完成并重新导出/校验/截图，最终代码提交后复跑构建与冒烟。
-- 修复提交 `fb53a3a` 已发回同一审查子代理 D/E 只读复核：**D 与 E 均确认无剩余 blocker/major，可以合并**（E 复核了导出逐字节一致、校验器加严无漏洞/无误杀、aria-label 刷新、README 准确性与性能量级；D 复核了导出/校验、文档同步与无新玩法/网络影响）。
+- 修复提交 `a44a5af` 已发回同一审查子代理 D/E 只读复核：**D 与 E 均确认无剩余 blocker/major，可以合并**（E 复核了导出逐字节一致、校验器加严无漏洞/无误杀、aria-label 刷新、README 准确性与性能量级；D 复核了导出/校验、文档同步与无新玩法/网络影响）。
 
 ## 5. 验收清单
 
