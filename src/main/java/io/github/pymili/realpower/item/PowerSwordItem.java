@@ -91,6 +91,8 @@ public class PowerSwordItem extends SwordItem {
 	// 阶段 0..4（tier 0 为未蓄力，1..4 对应 400 级蓄力分层，每 100 级一档）
 	static final int[] STAGE_FIRE_TICKS = {0, 40, 80, 120, 200};
 	private static final int[] STAGE_COLORS = {0x7B2CBF, 0x9D4EDD, 0xFF2D6F, 0xFF9F1C, 0xFFE066};
+	// 超过 400 级过载阶段（第五重外环「紫霄天劫」）使用更明亮的雷紫，保证深色背景上可读
+	private static final int OVERCHARGE_COLOR = 0xC77DFF;
 
 	// 玩家基础伤害 1 + (5 + 下界合金 4) = 10；玩家基础攻速 4.0 + (-2.4) = 1.6
 	private static final float SWORD_ATTACK_DAMAGE = 5.0f;
@@ -379,7 +381,17 @@ public class PowerSwordItem extends SwordItem {
 		return (int) Math.min(4L, stageFor(level));
 	}
 
+	private static int baguaStageFor(long level) {
+		if (level > MAX_CHARGE_LEVELS) {
+			return 5;
+		}
+		return Math.max(1, Math.min(4, tierFor(level)));
+	}
+
 	private static int colorFor(long level) {
+		if (level > MAX_CHARGE_LEVELS) {
+			return OVERCHARGE_COLOR;
+		}
 		return STAGE_COLORS[(int) (stageFor(level) % STAGE_COLORS.length)];
 	}
 
@@ -527,7 +539,7 @@ public class PowerSwordItem extends SwordItem {
 		Vec3 playerPos = player.position();
 		ShockwaveManager.sendParticleNear(level, playerPos, CHARGE_PARTICLE_VIEW_RADIUS,
 				new PowerCircleParticleOptions(color, scale, 0.0f, 1.0f, 0.0f,
-						PowerCircleParticleOptions.STYLE_SIGIL),
+						PowerCircleParticleOptions.baguaStyle(baguaStageFor(chargeLevel))),
 				player.getX(), player.getY() + 0.04, player.getZ(),
 				1, 0.0, 0.0, 0.0, 0.0);
 	}
@@ -552,7 +564,7 @@ public class PowerSwordItem extends SwordItem {
 		ShockwaveManager.sendParticleNear(level, playerPos, CHARGE_PARTICLE_VIEW_RADIUS,
 				new PowerCircleParticleOptions(color, scale,
 						(float) -look.x, (float) -look.y, (float) -look.z,
-						PowerCircleParticleOptions.STYLE_SIGIL),
+						PowerCircleParticleOptions.baguaStyle(baguaStageFor(chargeLevel))),
 				center.x, center.y, center.z, 1, 0.0, 0.0, 0.0, 0.0);
 	}
 

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>力量之剑 · 八卦法阵预览</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <div class="header-top">
+        <div class="brand">
+          <span class="seal" aria-hidden="true">阵</span>
+          <h1>力量之剑 · 八卦法阵</h1>
+        </div>
+        <p class="meta-status">
+          <span>预览工具</span>
+          <span class="meta-sep" aria-hidden="true">/</span>
+          <span id="loadStatus" role="status" aria-live="polite">正在载入模板…</span>
+        </p>
+      </div>
+      <p class="lead">把力量之剑的蓄力做成一座逐层展开的中国式阵盘：内六卦定势，外八卦成圆，五重外环随蓄力生长。在这里选择阶段、拖动时间或暂停动画，核对每一层粒子几何在游戏中的真实形态。</p>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-column" aria-labelledby="previewHeading">
+        <h2 id="previewHeading" class="sr-only">法阵实时预览</h2>
+        <div class="canvas-frame" id="canvasFrame">
+          <canvas id="circleCanvas" role="img" aria-label="八卦法阵粒子预览，模板载入中"></canvas>
+          <p class="canvas-overlay" id="canvasMessage" role="status">正在载入 templates.json…</p>
+        </div>
+        <dl class="stats" aria-label="当前模板统计">
+          <div class="stat">
+            <dt>当前阶段</dt>
+            <dd id="statStage">…</dd>
+          </div>
+          <div class="stat">
+            <dt>外环纹样</dt>
+            <dd id="statName" class="stat-name">…</dd>
+          </div>
+          <div class="stat">
+            <dt>四边形数</dt>
+            <dd id="statQuads">…</dd>
+          </div>
+          <div class="stat">
+            <dt>模板层数</dt>
+            <dd id="statLayers">…</dd>
+          </div>
+          <div class="stat">
+            <dt>最远半径</dt>
+            <dd id="statRadius">…</dd>
+          </div>
+        </dl>
+      </section>
+
+      <aside class="side-column" aria-label="预览控制与说明">
+        <section class="panel" aria-labelledby="controlHeading">
+          <h2 id="controlHeading" class="panel-title">控制台</h2>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label" id="stageGroupLabel">蓄力阶段</span>
+              <span class="field-value" id="stageValue">…</span>
+            </div>
+            <div class="stage-grid" id="stageButtons" role="group" aria-labelledby="stageGroupLabel"></div>
+          </div>
+
+          <div class="field">
+            <label class="check" for="windToggle">
+              <input type="checkbox" id="windToggle" disabled>
+              <span class="check-body">
+                <span class="check-title">风场边界预览</span>
+                <span class="check-hint" id="windHint">祥云风纹双环，青蓝色独立模板</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field playback-row">
+            <button type="button" class="btn btn-primary" id="playButton" disabled>暂停</button>
+            <label class="check check-inline" for="rotationToggle">
+              <input type="checkbox" id="rotationToggle" checked disabled>
+              <span class="check-body">
+                <span class="check-title">层旋转动画</span>
+                <span class="check-hint">关闭后固定初始角度</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="timeRange">粒子时间</label>
+              <output class="field-value" id="timeValue" for="timeRange">5.0 / 20 tick</output>
+            </div>
+            <input type="range" id="timeRange" min="0" max="20" step="0.1" value="5" disabled>
+            <div class="range-ends" aria-hidden="true">
+              <span>0 · 出现</span>
+              <span>10 · 最盛</span>
+              <span>20 · 消散</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel info-panel" aria-labelledby="ringHeading">
+          <p class="section-mark" id="modeNote">当前外环纹样</p>
+          <h2 class="ring-name" id="ringHeading"><span id="ringName">…</span></h2>
+          <p class="ring-desc" id="ringDesc">模板载入后显示当前外环的纹样说明。</p>
+
+          <h3 class="sub-title">阵盘构成</h3>
+          <ul class="anatomy">
+            <li><strong>中心阵眼</strong>：同心环与菱形定心。</li>
+            <li><strong>内环</strong>：六边形双线框，六个卦象（乾、坤、坎、离、震、巽，天地水火雷风三对卦）沿六边方向排布。</li>
+            <li><strong>外环</strong>：基准圆环与刻度，后天八卦八等分围合。</li>
+            <li><strong>逐层外环</strong>：每重蓄力外扩新增 1 层纹样环。</li>
+          </ul>
+
+          <p class="growth-summary" id="growthSummary">当前已展开 1/5 重外环</p>
+        </section>
+      </aside>
+    </main>
+
+    <section class="ring-strip" aria-labelledby="ringStripHeading">
+      <div class="strip-head">
+        <h2 id="ringStripHeading">五重外环</h2>
+        <p>从第一重到第五重，纹样随蓄力逐层外扩；点击任一重可直接切换预览。</p>
+      </div>
+      <div class="ring-grid" id="ringCards"></div>
+    </section>
+
+    <footer class="site-footer">
+      <p>本页为仓库内视觉调试工具，仅读取同目录的 <span class="file-name">templates.json</span>，不加载外部字体、脚本或图片。</p>
+    </footer>
+
+    <p class="sr-only" id="announce" aria-live="polite"></p>
+  </div>
+  <script src="./app.js" defer></script>
+</body>
+</html>

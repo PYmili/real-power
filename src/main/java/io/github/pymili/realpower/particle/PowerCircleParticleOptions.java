@@ -13,6 +13,17 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 	public static final int STYLE_SIGIL = 0;
 	public static final int STYLE_RING = 1;
 	public static final int STYLE_SHOCKWAVE = 2;
+	public static final int STYLE_BAGUA_1 = 3;
+	public static final int STYLE_BAGUA_2 = 4;
+	public static final int STYLE_BAGUA_3 = 5;
+	public static final int STYLE_BAGUA_4 = 6;
+	public static final int STYLE_BAGUA_5 = 7;
+	public static final int STYLE_BAGUA_COUNT = 5;
+
+	public static int baguaStyle(int stage) {
+		int clamped = Math.max(1, Math.min(STYLE_BAGUA_COUNT, stage));
+		return STYLE_BAGUA_1 + clamped - 1;
+	}
 
 	public PowerCircleParticleOptions {
 		color &= 0xFFFFFF;
@@ -36,7 +47,9 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 				normalZ = (float) (normalZ / length);
 			}
 		}
-		if (style != STYLE_SIGIL && style != STYLE_RING && style != STYLE_SHOCKWAVE) {
+		boolean validStyle = style == STYLE_SIGIL || style == STYLE_RING || style == STYLE_SHOCKWAVE
+				|| (style >= STYLE_BAGUA_1 && style <= STYLE_BAGUA_5);
+		if (!validStyle) {
 			style = STYLE_SIGIL;
 		}
 	}
