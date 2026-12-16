@@ -19,7 +19,7 @@ public record PowerCircleParticleOptions(int color, float scale, float normalX, 
 	public static final int STYLE_BAGUA_4 = 6;
 	public static final int STYLE_BAGUA_5 = 7;
 	public static final int STYLE_BAGUA_COUNT = 5;
-	// 八卦阵盘/祥云风纹单粒子寿命；服务端生成间隔必须与之一致，确保同位置仅 1 个存活粒子
+	// 八卦阵盘/祥云风纹单粒子寿命；服务端每 4 tick 刷新，同位置 2~3 个同相位副本叠化（见 PowerSwordItem.CHARGE_CIRCLE_INTERVAL）
 	public static final int BAGUA_CIRCLE_LIFETIME_TICKS = 10;
 
 	public static int baguaStyle(int stage) {

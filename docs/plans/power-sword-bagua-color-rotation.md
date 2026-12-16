@@ -2,8 +2,8 @@
 
 > 分支：`fix/power-sword-bagua-color-rotation`
 > 基线：`main @ 704d59a`
-> 状态：进行中
-> 验收报告：待创建
+> 状态：验收通过（待合并）
+> 验收报告：`docs/reports/power-sword-bagua-color-rotation.md`
 
 ## 1. 需求
 
@@ -106,10 +106,10 @@ angle = rotationOffset + age * speed
 
 ## 6. 验证与验收标准
 
-- [ ] 组件逐层颜色唯一不重复：模板 JSON 含 `baseColor` 与 `ringColors`，基准 + 5 重外环共 6 个互不相同的颜色；阶段 N+1 只追加 1 个新外环颜色且前序颜色不变；校验脚本覆盖。
-- [ ] 游戏内颜色：蓄力法阵按层着色（底光随最外层阶段色）；`colorFor` 阶段颜色与 `BaguaPalette` 一致，无循环重复。
-- [ ] 残影消除：同位置同时存活的阵盘副本为 2–3 个（10 tick 寿命 / 4 tick 间隔），但旋转/尺寸/脉冲相位完全对齐，仅生命周期包络叠化，几何重合无错位重影、无整帧空隙/2Hz 整体明灭；旧样式行为不变。
-- [ ] 旋转连续：新样式角度基于 `spawnGameTime + age + partialTick`（double 取模、`rotationOffset=0`），跨粒子/移动/转头不重置；每层角速度至少可在 9 秒内完成完整 360°；数值模拟验证 20 个连续生成粒子在循环边界角度连续且累计旋转 >360°。
-- [ ] 预览页：0–10 tick 单粒子生命周期、连续旋转跨循环不回跳、逐层颜色与 JSON/Java 一致、跨阶段颜色/速度前缀校验补强、无控制台错误、桌面 1442（色卡置于左列下方保持左右平衡）与移动 390 无溢出、自动播放 aria 刷新正常、lint 0 FAIL/0 WARN；更新 3 张截图。
-- [ ] `./gradlew build` 通过；`runClient` 冒烟进世界无 ERROR/Exception；独立导出与提交 JSON 逐字节一致。
-- [ ] 独立审查无剩余 blocker/major，修复项复核；README/CLAUDE 同步；CI 通过并合并至 main。
+- [x] 组件逐层颜色唯一不重复：模板 JSON 含 `baseColor` 与 `ringColors`，基准 + 5 重外环共 6 个互不相同的颜色；阶段 N+1 只追加 1 个新外环颜色且前序颜色不变；校验脚本覆盖（含 18 组变异拒绝）。
+- [x] 游戏内颜色：蓄力法阵按层着色（底光随最外层阶段色）；`colorFor` 阶段颜色与 `BaguaPalette` 一致，无循环重复；尘埃/冲击波/旧样式颜色影响已文档化。
+- [x] 残影消除：同位置同时存活的阵盘副本为 2–3 个（10 tick 寿命 / 4 tick 间隔），但旋转/尺寸/脉冲相位完全对齐，仅生命周期包络叠化，几何重合无错位重影、无整帧空隙/2Hz 整体明灭；旧样式行为不变。
+- [x] 旋转连续：新样式角度基于 `spawnGameTime + age + partialTick`（double 取模、`rotationOffset=0`），跨粒子/移动/转头不重置；每层角速度至少可在 9 秒内完成完整 360°；数值模拟验证 20 个连续生成粒子在循环边界角度连续且累计旋转 >360°。
+- [x] 预览页：0–10 tick 单粒子生命周期、连续旋转跨循环不回跳、逐层颜色与 JSON/Java 一致、跨阶段颜色/速度前缀校验补强、无控制台错误、桌面 1442（色卡置于左列下方保持左右平衡）与移动 390 无溢出、自动播放 aria 刷新正常、lint 0 FAIL/0 WARN；更新 3 张截图。
+- [x] `./gradlew build` 通过；`runClient` 冒烟进世界无 ERROR/Exception（Player991 20:38:30）；独立导出与提交 JSON 逐字节一致。
+- [ ] 独立审查无剩余 blocker/major，修复项复核（C/D 复核通过）；README/CLAUDE 同步；CI 通过并合并至 main。

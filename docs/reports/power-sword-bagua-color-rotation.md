@@ -3,7 +3,7 @@
 - 分支：`fix/power-sword-bagua-color-rotation`
 - PR：#11 https://github.com/PYmili/real-power/pull/11
 - 基线：`main @ 704d59a`
-- 提交：`98c86c9`（计划）、`a1d8a73`（核心实现）、`9a6132f`（预览页）、审查修复与文档提交见合并后 `git log`
+- 提交：`98c86c9`（计划）；核心实现、预览页、审查修订与文档提交见 PR #11 提交列表 / 合并后最终记录
 - 合并提交：待合并
 - 计划：`docs/plans/power-sword-bagua-color-rotation.md`
 
@@ -53,7 +53,7 @@ pulseScale = 0.78 + 0.34 * progress            // 随粒子 age 变化
 1. **对齐副本交叉叠化（寿命 10 tick、刷新间隔 4 tick）**
    - 共享常量 `PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS = 10`；服务端 `CHARGE_CIRCLE_INTERVAL = 4`（地面/朝向法阵与风场边界环均每 4 tick 刷新）；同位置 2–3 个副本，6 tick 余量避免包延迟/低 TPS 空帧。
    - 客户端 `STYLE_BAGUA_1..5` 与 `STYLE_RING` 寿命 = 10 tick；旧 `STYLE_SIGIL`/`STYLE_SHOCKWAVE` 保持 20 tick。
-   - 连续样式 `halfSize = radius * 0.98` 固定（不再随 age 呼吸缩放）；脉冲环 `pulseScale/pulseFade` 由绝对世界时钟 `absoluteTime % lifetime` 驱动；因此各副本旋转、大小、脉冲环完全重合，仅 alpha 包络相位不同。叠化合成亮度接近恒定：代表性线宽 alphaMul=0.34 时合成不透明度 0.4586–0.4745（±1.7%），高亮 alphaMul=0.9 时约 0.926–0.948，无 2Hz 明灭、无残影。
+   - 连续样式 `halfSize = radius * 0.98` 固定（不再随 age 呼吸缩放）；脉冲环 `pulseScale/pulseFade` 由绝对世界时钟 `absoluteTime % lifetime` 驱动（周期末 `pulseFade` 线性淡出到 0 后重置，避免外扩到 1.12 后带可见透明度突然缩回）；因此各副本旋转、大小、脉冲环完全重合，仅 alpha 包络相位不同。叠化合成亮度接近恒定：代表性线宽 alphaMul=0.34 时合成不透明度 0.4586–0.4745（±1.7%），高亮 alphaMul=0.9 时约 0.926–0.948，无 2Hz 明灭、无残影。
 2. **连续世界时钟旋转（与出生位置/视角无关）**
    - 粒子构造记录 `spawnGameTime = level.getGameTime()`；连续样式 `rotationOffset = 0`（不再使用出生点哈希），角度：
      `angle = (spawnGameTime + interpolatedAge) * speed`，double 计算并取模 2π 后 `Math.cos/sin`。
@@ -120,14 +120,14 @@ pulseScale = 0.78 + 0.34 * progress            // 随粒子 age 变化
   - m3：连续样式 `rotationOffset=0`，移动/转头不再重置旋转相位。
   - m2/m4/m5：同步 README/CLAUDE/报告：等级 0 时 Options/dust 月白但阵盘按阶段 1 模板；STYLE_RING 寿命 10 同时影响波前轨迹标记时长（约 0.5s）；尘埃/冲击波颜色也随阶段切到新调色板。
 - **审查 D（模板/校验/预览）**：无 blocker、无 major；3 项 minor（校验 hex 正则尾部换行绕过、预览缺少跨阶段调色板/速度一致性检查、校验不拒绝 windRing 带调色板字段）已全部修复并纳入上述验证。
-- 修复提交已发回原审查子代理复核：待复核结果补充。
+- 修复提交已发回原审查子代理只读复核：**C 与 D 均确认无剩余 blocker/major，可合并**（C 复算合成不透明度 0.4586–0.4745 / 0.9261–0.9479、确认旧样式与 Codec 未变、m2/m3/m4/m5 已解决；D 确认 fullmatch/跨阶段校验/页面 1440 与 390 无溢出/文档同步）。复核后仅按建议再修 3 处 minor：Options 注释、`CONTINUOUS_HALF_SIZE` 注释、连续样式脉冲环周期末淡出至 0 防弹跳（并更新报告滞后表述）。
 
 ### 4.5 审查修订后的最终验证
 
-- 修订内容：写入 M1/m1 对齐副本交叉叠化方案（`CHARGE_CIRCLE_INTERVAL=4`、寿命 10、`CONTINUOUS_HALF_SIZE=0.98`、脉冲由绝对世界时钟驱动）、连续样式 `rotationOffset=0`、文档同步；修复审查 D 的 3 项 minor（`HEX_COLOR_RE.fullmatch`、禁止 windRing 调色板字段、预览跨阶段 baseColor/ringColors/layerSpeeds 一致性校验）。
-- `./gradlew build` 成功；最终 `runClient` 冒烟 20:34:41 `Player748` 进入世界，无 ERROR/Exception；预览重新加载 `模板已载入 · 5 阶段 · 风场 1 组`、色卡 6 色正常、控制台无消息、`scrollWidth==clientWidth==1427`。
+- 修订内容：写入 M1/m1 对齐副本交叉叠化方案（`CHARGE_CIRCLE_INTERVAL=4`、寿命 10、`CONTINUOUS_HALF_SIZE=0.98`、脉冲由绝对世界时钟驱动并在周期末淡出至 0）、连续样式 `rotationOffset=0`、文档同步；修复审查 D 的 3 项 minor（`HEX_COLOR_RE.fullmatch`、禁止 windRing 调色板字段、预览跨阶段 baseColor/ringColors/layerSpeeds 一致性校验）。
+- `./gradlew build` 成功；最终 `runClient` 冒烟 20:38:30 `Player991[local:E:...] logged in with entity id 1`、`Player991加入了游戏`，无 ERROR/Exception/Mixin 失败，无残留进程；预览重新加载 `模板已载入 · 5 阶段 · 风场 1 组`、色卡 6 色正常、控制台无消息、`scrollWidth==clientWidth==1427`。
 - 独立导出与提交 `templates.json` 仍逐字节一致；校验脚本通过；额外 5 组变异（hex 带换行、windRing 带调色板字段、ringColors 前缀交换、layerSpeeds 前缀改写、相邻同号速度）全部被拒。
-- 审查子代理复核结果：待补充。
+- 审查子代理复核：C、D 均确认无剩余 blocker/major。
 
 ## 5. 验收清单
 
@@ -138,13 +138,13 @@ pulseScale = 0.78 + 0.34 * progress            // 随粒子 age 变化
 - [x] 模板/调色板/速度校验与变异拒绝、独立导出可逐字节重现。
 - [x] 预览页 chrome-devtools 桌面/移动/风场/autoplay/aria/reduced-motion 实测；lint 0 FAIL/0 WARN；3 张截图更新。
 - [x] 审查修订后最终 build/runClient 冒烟与预览加载复测；README/CLAUDE 同步。
-- [ ] 原审查子代理复核无剩余 blocker/major。
+- [x] 原审查子代理复核无剩余 blocker/major（C/D 复核通过，仅按建议修正注释/脉冲淡出/滞后表述）。
 - [ ] PR #11 CI 通过并合并至 main，计划状态更新为已合并。
 
 ## 6. 已知限制
 
 - **未在真实游戏内截图/录屏验证**：通过模板离线校验、预览 Canvas 近似渲染与客户端启动冒烟验证；浏览器预览只画单粒子（旋转/配色等价、底光为 `*0.45` 径向渐变近似、不模拟游戏内 2–3 副本 alpha-over 合成与贴图采样），游戏内实际亮度/叠层观感以实机为准。若需微调颜色/周期，改 `BaguaPalette.java` / `BaguaCircleTemplate.java` 并按预览 README 重导。
-- 阵盘每 4 tick 在新位置/新朝向下重新生成：蓄力时移动或快速转视角，法阵中心最多滞后约 0.2 秒后跳到新位置（旧实现同样 0.2 秒但寿命 0.8 秒；新实现 2–3 副本对齐叠化已无重影）；旋转相位由连续世界时钟决定，不随位置/视角重置。
+- 阵盘每 4 tick（0.2 秒）按新位置/新朝向生成一次：静止时 2–3 个副本逐顶点重合；蓄力时移动或快速转视角，旧位置/旧朝向的副本会在其 10 tick（0.5 秒）寿命内淡出，形成不超过约 0.5 秒的短拖尾（相比旧版 5 副本错位/旋转错位明显改善），旋转相位仍由连续世界时钟决定、不随重生重置。
 - 预览以 0.6 秒走完 10 tick（略慢于游戏 0.5 秒）且为单粒子视图；旋转速度以 tick 为基准（预览一圈约 4.5–10.8 秒，游戏内 3.75–9 秒）。
 - 第 5 重仍为最高阶段（>400 级统一雷紫）；旧 `STYLE_SIGIL`/`STYLE_SHOCKWAVE` 保留 20 tick 寿命、出生点相位哈希与 Options 单色着色；`STYLE_RING` 共用为风场边界青蓝与波前轨迹阶段色，其寿命随连续样式变为 10 tick（旧 20 tick），波前大步长轨迹标记约 0.5 秒淡出。
 - 角速度/调色板为离线数值模拟与预览截图验证，未做真实 GPU 帧率或多人同时蓄力压测；quad 数量峰值 1096 与上一版本相同，同位置副本 2–3 个（旧版 5 个），渲染顶点量不高于旧版。

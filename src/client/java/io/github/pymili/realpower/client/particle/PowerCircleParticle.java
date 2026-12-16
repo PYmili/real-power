@@ -28,7 +28,7 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float PULSE_ALPHA_FADE = 0.65f;
 	private static final float LAYER_NORMAL_STEP = 0.003f;
 	private static final float LAYER_NORMAL_RADIUS_FACTOR = 0.12f;
-	// 连续旋转样式（八卦阵盘/祥云风纹）固定阵盘尺度为峰值的 0.98×，同名叠副本尺寸一致，避免缩放重影
+	// 连续旋转样式（八卦阵盘/祥云风纹）固定阵盘尺度为 radius*0.98（旧版峰值比例），同名叠副本尺寸一致，避免缩放重影
 	private static final float CONTINUOUS_HALF_SIZE = 0.98f;
 	private static final float TWO_PI = (float) (Math.PI * 2.0);
 	private static final double TWO_PI_D = Math.PI * 2.0;
@@ -227,7 +227,8 @@ public class PowerCircleParticle extends TextureSheetParticle {
 			}
 			float pulseProgress = (float) (cycle / this.lifetime);
 			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * pulseProgress;
-			pulseFade = 1.0f - PULSE_ALPHA_FADE * pulseProgress;
+			// 连续样式脉冲环在周期末淡出至 0 再重置，避免外扩到 1.12 后带可见透明度突然缩回
+			pulseFade = 1.0f - pulseProgress;
 		} else {
 			halfSize = this.radius * (0.94f + 0.08f * progress);
 			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
