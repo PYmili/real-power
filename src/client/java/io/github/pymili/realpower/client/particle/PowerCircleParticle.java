@@ -13,7 +13,7 @@ import net.minecraft.world.phys.Vec3;
 public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float GROUND_Y_OFFSET = 0.02f;
 	private static final float NORMAL_OFFSET = 0.02f;
-	private static final int LIFETIME_TICKS = 20;
+	private static final int LEGACY_LIFETIME_TICKS = 20;
 	private static final float MIN_SCALE = 0.05f;
 	private static final float MAX_SCALE = 64.0f;
 	private static final float HORIZONTAL_NORMAL_THRESHOLD = 0.99f;
@@ -28,7 +28,10 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private static final float PULSE_ALPHA_FADE = 0.65f;
 	private static final float LAYER_NORMAL_STEP = 0.003f;
 	private static final float LAYER_NORMAL_RADIUS_FACTOR = 0.12f;
+	// 连续旋转样式（八卦阵盘/祥云风纹）固定阵盘尺度为 radius*0.98（旧版峰值比例），同名叠副本尺寸一致，避免缩放重影
+	private static final float CONTINUOUS_HALF_SIZE = 0.98f;
 	private static final float TWO_PI = (float) (Math.PI * 2.0);
+	private static final double TWO_PI_D = Math.PI * 2.0;
 	private static final float PI_F = (float) Math.PI;
 
 	private static final float[] SIGIL_SPEEDS = {0.015f, -0.030f, 0.022f, -0.05f};
@@ -60,22 +63,26 @@ public class PowerCircleParticle extends TextureSheetParticle {
 	private final float[] layerCos;
 	private final float[] layerSin;
 	private final float baseGlowAlpha;
-	private final float primaryR;
-	private final float primaryG;
-	private final float primaryB;
-	private final float accentR;
-	private final float accentG;
-	private final float accentB;
-	private final float deepR;
-	private final float deepG;
-	private final float deepB;
+	private final long spawnGameTime;
+	private final boolean continuousRotation;
+	private final float[] layerPrimaryR;
+	private final float[] layerPrimaryG;
+	private final float[] layerPrimaryB;
+	private final float[] layerAccentR;
+	private final float[] layerAccentG;
+	private final float[] layerAccentB;
+	private final float[] layerDeepR;
+	private final float[] layerDeepG;
+	private final float[] layerDeepB;
+	private final float glowR;
+	private final float glowG;
+	private final float glowB;
 
 	public PowerCircleParticle(ClientLevel level, double x, double y, double z,
 			PowerCircleParticleOptions options, SpriteSet sprites) {
 		super(level, x, y, z);
 		float safeScale = Float.isFinite(options.scale()) ? options.scale() : 1.0f;
 		this.radius = Math.max(MIN_SCALE, Math.min(MAX_SCALE, safeScale));
-		this.lifetime = LIFETIME_TICKS;
 		this.friction = 1.0f;
 		this.gravity = 0.0f;
 		this.xd = 0.0;
@@ -85,48 +92,94 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		this.normalX = options.normalX();
 		this.normalY = options.normalY();
 		this.normalZ = options.normalZ();
+		this.spawnGameTime = level.getGameTime();
 		int style = options.style();
-		if (style >= PowerCircleParticleOptions.STYLE_BAGUA_1
-				&& style <= PowerCircleParticleOptions.STYLE_BAGUA_5) {
+		int templateBaseColor = 0;
+		int[] templateRingColors = new int[0];
+		boolean bagua = style >= PowerCircleParticleOptions.STYLE_BAGUA_1
+				&& style <= PowerCircleParticleOptions.STYLE_BAGUA_5;
+		if (bagua) {
 			int stage = style - PowerCircleParticleOptions.STYLE_BAGUA_1 + 1;
 			BaguaCircleTemplate.Template template = BaguaCircleTemplate.bagua(stage);
 			this.quads = template.quads;
 			this.layerSpeeds = template.layerSpeeds;
 			this.baseGlowAlpha = template.baseGlowAlpha;
+			this.lifetime = PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS;
+			templateBaseColor = template.baseColor;
+			templateRingColors = template.ringColors;
 		} else if (style == PowerCircleParticleOptions.STYLE_RING) {
 			BaguaCircleTemplate.Template template = BaguaCircleTemplate.windRing();
 			this.quads = template.quads;
 			this.layerSpeeds = template.layerSpeeds;
 			this.baseGlowAlpha = template.baseGlowAlpha;
+			this.lifetime = PowerCircleParticleOptions.BAGUA_CIRCLE_LIFETIME_TICKS;
 		} else if (style == PowerCircleParticleOptions.STYLE_SHOCKWAVE) {
 			this.quads = SHOCKWAVE_QUADS;
 			this.layerSpeeds = SHOCKWAVE_SPEEDS;
 			this.baseGlowAlpha = BASE_GLOW_ALPHA_SHOCKWAVE;
+			this.lifetime = LEGACY_LIFETIME_TICKS;
 		} else {
 			this.quads = SIGIL_QUADS;
 			this.layerSpeeds = SIGIL_SPEEDS;
 			this.baseGlowAlpha = BASE_GLOW_ALPHA_SIGIL;
+			this.lifetime = LEGACY_LIFETIME_TICKS;
 		}
+		this.continuousRotation = bagua || style == PowerCircleParticleOptions.STYLE_RING;
 		this.layerCos = new float[this.layerSpeeds.length];
 		this.layerSin = new float[this.layerSpeeds.length];
-		// 固定相位 + 由位置决定的哈希，保证所有客户端与叠层法阵旋转一致
-		float offset = (float) ((x * 1.7 + y * 0.9 + z * 2.3) % Mth.TWO_PI);
-		if (offset < 0.0f) {
-			offset += Mth.TWO_PI;
+		if (this.continuousRotation) {
+			// 连续世界时钟相位与位置/视角无关：移动或转头导致阵盘重生时角度仍连续，不会按出生点哈希重置
+			this.rotationOffset = 0.0f;
+		} else {
+			// 旧样式保持原行为：由出生位置决定的固定相位哈希
+			float offset = (float) ((x * 1.7 + y * 0.9 + z * 2.3) % Mth.TWO_PI);
+			if (offset < 0.0f) {
+				offset += Mth.TWO_PI;
+			}
+			this.rotationOffset = offset;
 		}
-		this.rotationOffset = offset;
 
-		int color = options.color();
-		this.primaryR = ((color >> 16) & 0xFF) / 255.0f;
-		this.primaryG = ((color >> 8) & 0xFF) / 255.0f;
-		this.primaryB = (color & 0xFF) / 255.0f;
-		this.accentR = this.primaryR + (1.0f - this.primaryR) * ACCENT_WHITE_MIX;
-		this.accentG = this.primaryG + (1.0f - this.primaryG) * ACCENT_WHITE_MIX;
-		this.accentB = this.primaryB + (1.0f - this.primaryB) * ACCENT_WHITE_MIX;
-		this.deepR = this.primaryR * DEEP_DARKEN;
-		this.deepG = this.primaryG * DEEP_DARKEN;
-		this.deepB = this.primaryB * DEEP_DARKEN;
-		this.setColor(this.primaryR, this.primaryG, this.primaryB);
+		int layerCount = this.layerSpeeds.length;
+		this.layerPrimaryR = new float[layerCount];
+		this.layerPrimaryG = new float[layerCount];
+		this.layerPrimaryB = new float[layerCount];
+		this.layerAccentR = new float[layerCount];
+		this.layerAccentG = new float[layerCount];
+		this.layerAccentB = new float[layerCount];
+		this.layerDeepR = new float[layerCount];
+		this.layerDeepG = new float[layerCount];
+		this.layerDeepB = new float[layerCount];
+		int optionsColor = options.color();
+		boolean hasPalette = bagua && templateRingColors.length > 0;
+		for (int i = 0; i < layerCount; i++) {
+			int layerColor = optionsColor;
+			if (hasPalette) {
+				if (i < 3) {
+					layerColor = templateBaseColor;
+				} else if (i - 3 < templateRingColors.length) {
+					layerColor = templateRingColors[i - 3];
+				} else {
+					layerColor = templateBaseColor;
+				}
+			}
+			float r = ((layerColor >> 16) & 0xFF) / 255.0f;
+			float g = ((layerColor >> 8) & 0xFF) / 255.0f;
+			float b = (layerColor & 0xFF) / 255.0f;
+			this.layerPrimaryR[i] = r;
+			this.layerPrimaryG[i] = g;
+			this.layerPrimaryB[i] = b;
+			this.layerAccentR[i] = r + (1.0f - r) * ACCENT_WHITE_MIX;
+			this.layerAccentG[i] = g + (1.0f - g) * ACCENT_WHITE_MIX;
+			this.layerAccentB[i] = b + (1.0f - b) * ACCENT_WHITE_MIX;
+			this.layerDeepR[i] = r * DEEP_DARKEN;
+			this.layerDeepG[i] = g * DEEP_DARKEN;
+			this.layerDeepB[i] = b * DEEP_DARKEN;
+		}
+		int glowColor = hasPalette ? templateRingColors[templateRingColors.length - 1] : optionsColor;
+		this.glowR = ((glowColor >> 16) & 0xFF) / 255.0f;
+		this.glowG = ((glowColor >> 8) & 0xFF) / 255.0f;
+		this.glowB = (glowColor & 0xFF) / 255.0f;
+		this.setColor(this.glowR, this.glowG, this.glowB);
 
 		if (sprites != null) {
 			this.setSprite(sprites.get(0, 1));
@@ -160,10 +213,27 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		if (envelope <= 0.0f) {
 			return;
 		}
-		float halfSize = this.radius * (0.94f + 0.08f * progress);
 		float time = (float) interpolatedAge;
-		float pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
-		float pulseFade = 1.0f - PULSE_ALPHA_FADE * progress;
+		double absoluteTime = (double) this.spawnGameTime + interpolatedAge;
+		float halfSize;
+		float pulseScale;
+		float pulseFade;
+		if (this.continuousRotation) {
+			// 同相位叠副本共享固定尺度与同一世界时钟脉冲相位：几何完全重合，只靠各自生命周期包络交叉淡入淡出
+			halfSize = this.radius * CONTINUOUS_HALF_SIZE;
+			double cycle = absoluteTime % this.lifetime;
+			if (cycle < 0.0) {
+				cycle += this.lifetime;
+			}
+			float pulseProgress = (float) (cycle / this.lifetime);
+			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * pulseProgress;
+			// 连续样式脉冲环在周期末淡出至 0 再重置，避免外扩到 1.12 后带可见透明度突然缩回
+			pulseFade = 1.0f - pulseProgress;
+		} else {
+			halfSize = this.radius * (0.94f + 0.08f * progress);
+			pulseScale = PULSE_SCALE_START + PULSE_SCALE_GROWTH * progress;
+			pulseFade = 1.0f - PULSE_ALPHA_FADE * progress;
+		}
 
 		Vec3 cameraPos = camera.getPosition();
 		double worldX = Mth.lerp(partialTick, this.xo, this.x);
@@ -274,29 +344,29 @@ public class PowerCircleParticle extends TextureSheetParticle {
 			if (flipWinding) {
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, -h, -h, u0, v1,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, -h, h, u0, v0,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, h, h, u1, v0,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, h, -h, u1, v1,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 			} else {
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, h, -h, u1, v1,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, h, h, u1, v0,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, -h, h, u0, v0,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 				addVertex(vertexConsumer, centerX, centerY, centerZ, ux, uy, uz, vx, vy, vz,
 						1.0f, 0.0f, halfSize, -h, -h, u0, v1,
-						this.primaryR, this.primaryG, this.primaryB, glowAlpha);
+						this.glowR, this.glowG, this.glowB, glowAlpha);
 			}
 		}
 
@@ -304,10 +374,23 @@ public class PowerCircleParticle extends TextureSheetParticle {
 		float[] cosTable = this.layerCos;
 		float[] sinTable = this.layerSin;
 		int layerCount = speeds.length;
-		for (int i = 0; i < layerCount; i++) {
-			float angle = this.rotationOffset + time * speeds[i];
-			cosTable[i] = Mth.cos(angle);
-			sinTable[i] = Mth.sin(angle);
+		if (this.continuousRotation) {
+			// 连续世界时钟：同位置/移动中生成的副本共享绝对相位，跨粒子无缝旋转
+			for (int i = 0; i < layerCount; i++) {
+				double angle = absoluteTime * speeds[i];
+				angle %= TWO_PI_D;
+				if (angle < 0.0) {
+					angle += TWO_PI_D;
+				}
+				cosTable[i] = (float) Math.cos(angle);
+				sinTable[i] = (float) Math.sin(angle);
+			}
+		} else {
+			for (int i = 0; i < layerCount; i++) {
+				float angle = this.rotationOffset + time * speeds[i];
+				cosTable[i] = Mth.cos(angle);
+				sinTable[i] = Mth.sin(angle);
+			}
 		}
 
 		float normalStep = LAYER_NORMAL_STEP * Math.max(1.0f, this.radius * LAYER_NORMAL_RADIUS_FACTOR);
@@ -337,21 +420,22 @@ public class PowerCircleParticle extends TextureSheetParticle {
 				continue;
 			}
 			int role = (int) data[base + ROLE_INDEX];
+			int colorLayer = (layer >= 0 && layer < layerCount) ? layer : 0;
 			float red;
 			float green;
 			float blue;
 			if (role == ROLE_ACCENT) {
-				red = this.accentR;
-				green = this.accentG;
-				blue = this.accentB;
+				red = this.layerAccentR[colorLayer];
+				green = this.layerAccentG[colorLayer];
+				blue = this.layerAccentB[colorLayer];
 			} else if (role == ROLE_DEEP) {
-				red = this.deepR;
-				green = this.deepG;
-				blue = this.deepB;
+				red = this.layerDeepR[colorLayer];
+				green = this.layerDeepG[colorLayer];
+				blue = this.layerDeepB[colorLayer];
 			} else {
-				red = this.primaryR;
-				green = this.primaryG;
-				blue = this.primaryB;
+				red = this.layerPrimaryR[colorLayer];
+				green = this.layerPrimaryG[colorLayer];
+				blue = this.layerPrimaryB[colorLayer];
 			}
 
 			float depth = data[base + DEPTH_INDEX];

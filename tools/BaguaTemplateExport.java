@@ -33,7 +33,7 @@ public final class BaguaTemplateExport {
 			sb.append("    {\n");
 			sb.append("      \"stage\": ").append(stage).append(",\n");
 			sb.append("      \"name\": \"").append(STAGE_NAMES[stage - 1]).append("\",\n");
-			appendTemplateBody(sb, template, "      ");
+			appendTemplateBody(sb, template, "      ", true);
 			sb.append("    }");
 			if (stage < BaguaCircleTemplate.STAGE_COUNT) {
 				sb.append(",");
@@ -43,7 +43,7 @@ public final class BaguaTemplateExport {
 		sb.append("  ],\n");
 		sb.append("  \"windRing\": {\n");
 		sb.append("    \"name\": \"祥云风纹\",\n");
-		appendTemplateBody(sb, BaguaCircleTemplate.windRing(), "    ");
+		appendTemplateBody(sb, BaguaCircleTemplate.windRing(), "    ", false);
 		sb.append("  }\n");
 		sb.append("}\n");
 
@@ -65,10 +65,22 @@ public final class BaguaTemplateExport {
 				wind.quadCount, wind.layerSpeeds.length, wind.maxRadius);
 	}
 
-	private static void appendTemplateBody(StringBuilder sb, BaguaCircleTemplate.Template template, String indent) {
+	private static void appendTemplateBody(StringBuilder sb, BaguaCircleTemplate.Template template,
+			String indent, boolean includePalette) {
 		int expectedLength = template.quadCount * QUAD_STRIDE;
 		if (template.quads.length != expectedLength) {
 			throw new IllegalStateException("quad array length mismatch");
+		}
+		if (includePalette) {
+			sb.append(indent).append("\"baseColor\": \"").append(hexColor(template.baseColor)).append("\",\n");
+			sb.append(indent).append("\"ringColors\": [");
+			for (int i = 0; i < template.ringColors.length; i++) {
+				if (i > 0) {
+					sb.append(", ");
+				}
+				sb.append('"').append(hexColor(template.ringColors[i])).append('"');
+			}
+			sb.append("],\n");
 		}
 		sb.append(indent).append("\"maxRadius\": ").append(num(template.maxRadius)).append(",\n");
 		sb.append(indent).append("\"layerSpeeds\": [");
@@ -89,6 +101,10 @@ public final class BaguaTemplateExport {
 			sb.append(num(template.quads[i]));
 		}
 		sb.append("]\n");
+	}
+
+	private static String hexColor(int color) {
+		return String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF);
 	}
 
 	private static String num(float value) {

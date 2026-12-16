@@ -1,5 +1,7 @@
 package io.github.pymili.realpower.client.particle;
 
+import io.github.pymili.realpower.particle.BaguaPalette;
+
 /**
  * 纯 Java 预计算模板：中国风八卦法阵（基准阵盘 + 五重外环）与祥云风纹。
  * 不依赖任何 Minecraft/Fabric 类，便于独立编译与离线预览导出。
@@ -24,8 +26,14 @@ public final class BaguaCircleTemplate {
 	private static final float TWO_PI = (float) (Math.PI * 2.0);
 	private static final float BAGUA_GLOW_ALPHA = 0.24f;
 	private static final float WIND_GLOW_ALPHA = 0.18f;
-	private static final float[] BASE_LAYER_SPEEDS = {0.010f, -0.022f, 0.032f};
-	private static final float[] RING_LAYER_SPEEDS = {0.016f, -0.026f, 0.036f, -0.030f, 0.044f};
+	private static final double TAU = Math.PI * 2.0;
+	private static final float[] BASE_LAYER_SPEEDS = {
+			(float) (TAU / 180.0), -(float) (TAU / 110.0), (float) (TAU / 75.0)
+	};
+	private static final float[] RING_LAYER_SPEEDS = {
+			-(float) (TAU / 150.0), (float) (TAU / 125.0), -(float) (TAU / 95.0),
+			(float) (TAU / 140.0), -(float) (TAU / 85.0)
+	};
 
 	private static final Template[] BAGUA_TEMPLATES = buildAllBagua();
 	private static final Template WIND_RING_TEMPLATE = buildWindRing();
@@ -50,13 +58,18 @@ public final class BaguaCircleTemplate {
 		public final float maxRadius;
 		public final float baseGlowAlpha;
 		public final int quadCount;
+		public final int baseColor;
+		public final int[] ringColors;
 
-		private Template(float[] quads, float[] layerSpeeds, float maxRadius, float baseGlowAlpha) {
+		private Template(float[] quads, float[] layerSpeeds, float maxRadius, float baseGlowAlpha,
+				int baseColor, int[] ringColors) {
 			this.quads = quads;
 			this.layerSpeeds = layerSpeeds;
 			this.maxRadius = maxRadius;
 			this.baseGlowAlpha = baseGlowAlpha;
 			this.quadCount = quads.length / QUAD_STRIDE;
+			this.baseColor = baseColor;
+			this.ringColors = ringColors;
 		}
 	}
 
@@ -83,7 +96,8 @@ public final class BaguaCircleTemplate {
 			float[] speeds = new float[3 + stage];
 			System.arraycopy(BASE_LAYER_SPEEDS, 0, speeds, 0, 3);
 			System.arraycopy(RING_LAYER_SPEEDS, 0, speeds, 3, stage);
-			templates[stage - 1] = builder.finish(speeds, BAGUA_GLOW_ALPHA);
+			templates[stage - 1] = builder.finish(speeds, BAGUA_GLOW_ALPHA,
+					BaguaPalette.baseColor(), BaguaPalette.ringColorsUpTo(stage));
 		}
 		return templates;
 	}
@@ -577,6 +591,10 @@ public final class BaguaCircleTemplate {
 		}
 
 		private Template finish(float[] layerSpeeds, float baseGlowAlpha) {
+			return this.finish(layerSpeeds, baseGlowAlpha, 0, new int[0]);
+		}
+
+		private Template finish(float[] layerSpeeds, float baseGlowAlpha, int baseColor, int[] ringColors) {
 			int quadCount = this.size / QUAD_STRIDE;
 			float[] quads = new float[this.size];
 			System.arraycopy(this.data, 0, quads, 0, this.size);
@@ -617,7 +635,7 @@ public final class BaguaCircleTemplate {
 					}
 				}
 			}
-			return new Template(quads, layerSpeeds, maxRadius, baseGlowAlpha);
+			return new Template(quads, layerSpeeds, maxRadius, baseGlowAlpha, baseColor, ringColors);
 		}
 	}
 }

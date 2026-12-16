@@ -22,7 +22,7 @@
           <span id="loadStatus" role="status" aria-live="polite">正在载入模板…</span>
         </p>
       </div>
-      <p class="lead">把力量之剑的蓄力做成一座逐层展开的中国式阵盘：内六卦定势，外八卦成圆，五重外环随蓄力生长。在这里选择阶段、拖动时间或暂停动画，核对每一层粒子几何在游戏中的真实形态。</p>
+      <p class="lead">把力量之剑的蓄力做成一座逐层展开的中国式阵盘：内六卦定势，外八卦成圆，五重外环各成一色随蓄力生长。在这里选择阶段、拖动时间或暂停动画，核对每一层粒子几何与配色在游戏中的真实形态。</p>
     </header>
 
     <main class="workspace">
@@ -54,6 +54,7 @@
             <dd id="statRadius">…</dd>
           </div>
         </dl>
+        <ul class="palette palette-legend" id="paletteList" aria-label="逐层配色"></ul>
       </section>
 
       <aside class="side-column" aria-label="预览控制与说明">
@@ -92,13 +93,13 @@
           <div class="field">
             <div class="field-head">
               <label class="field-label" for="timeRange">粒子时间</label>
-              <output class="field-value" id="timeValue" for="timeRange">5.0 / 20 tick</output>
+              <output class="field-value" id="timeValue" for="timeRange">5.0 / 10 tick</output>
             </div>
-            <input type="range" id="timeRange" min="0" max="20" step="0.1" value="5" disabled>
+            <input type="range" id="timeRange" min="0" max="10" step="0.1" value="5" disabled>
             <div class="range-ends" aria-hidden="true">
               <span>0 · 出现</span>
-              <span>10 · 最盛</span>
-              <span>20 · 消散</span>
+              <span>5 · 最盛</span>
+              <span>10 · 消散</span>
             </div>
           </div>
         </section>
@@ -114,6 +115,7 @@
             <li><strong>内环</strong>：六边形双线框，六个卦象（乾、坤、坎、离、震、巽，天地水火雷风三对卦）沿六边方向排布。</li>
             <li><strong>外环</strong>：基准圆环与刻度，后天八卦八等分围合。</li>
             <li><strong>逐层外环</strong>：每重蓄力外扩新增 1 层纹样环。</li>
+            <li><strong>逐层配色</strong>：基准月白，五重外环各用专属颜色且互不重复。</li>
           </ul>
 
           <p class="growth-summary" id="growthSummary">当前已展开 1/5 重外环</p>
